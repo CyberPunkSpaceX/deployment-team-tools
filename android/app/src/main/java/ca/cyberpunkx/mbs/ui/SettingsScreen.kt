@@ -68,24 +68,43 @@ fun SettingsScreen(vm: AppViewModel) {
 
 @Composable
 fun OutboxScreen(vm: AppViewModel) {
-    var items by remember(vm.outboxCount) { mutableStateOf(vm.outboxItems()) }
+    var tick by remember { mutableStateOf(0) }
+    val batches = remember(vm.outboxCount, tick) { vm.outboxItems() }
+    val pics = remember(vm.outboxCount, tick) { vm.photoOutboxItems() }
+    val notes = remember(vm.outboxCount, tick) { vm.noteOutboxItems() }
+    val fmt = java.text.DateFormat.getDateTimeInstance()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Outbox (${items.size})", style = MaterialTheme.typography.titleLarge)
-        Text("Batches that haven't reached the server yet. They survive app restarts. Unlike some of us.",
+        Text("Outbox (${batches.size + pics.size + notes.size})", style = MaterialTheme.typography.titleLarge)
+        Text("Stuff that hasn't reached the server yet. It survives app restarts. Unlike some of us.",
             style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { vm.flushOutbox() }, enabled = items.isNotEmpty() && !vm.busy, modifier = Modifier.fillMaxWidth()) { Text("Send all now") }
-        items.forEach { b ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column(Modifier.weight(1f)) {
-                        val n = b.optJSONArray("devices")?.length() ?: 0
-                        Text("$n device(s) · ${b.optString("location").ifBlank { "no location" }}")
-                        Text(java.text.DateFormat.getDateTimeInstance().format(java.util.Date(b.optLong("created"))),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedButton(onClick = { vm.deleteOutbox(b.optString("local_id")); items = vm.outboxItems() }) { Text("Delete") }
-                }
+        Button(onClick = { vm.sync(announce = true); tick++ }, enabled = batches.size + pics.size + notes.size > 0 && !vm.busy,
+            modifier = Modifier.fillMaxWidth()) { Text("Upload all now") }
+        batches.forEach { b ->
+            OutboxRow("📦 ${b.optJSONArray("devices")?.length() ?: 0} scanned device(s) · ${b.optString("location").ifBlank { "no location" }}",
+                fmt.format(java.util.Date(b.optLong("created")))) { vm.deleteOutbox(b.optString("local_id")); tick++ }
+        }
+        pics.forEach { p ->
+            val waiting = p.optString("phase") == "label" && p.optLong("batch_id") == 0L
+            OutboxRow("📷 ${p.optString("phase")} photo" + if (waiting) " (waits for its scan batch)" else "",
+                fmt.format(java.util.Date(p.optLong("taken")))) { vm.deletePhotoOutbox(p.optString("id")); tick++ }
+        }
+        notes.forEach { n ->
+            OutboxRow("📝 " + n.optString("text").take(60), fmt.format(java.util.Date(n.optLong("created")))) {
+                vm.deleteNoteOutbox(n.optString("local_id")); tick++
             }
+        }
+    }
+}
+
+@Composable
+private fun OutboxRow(title: String, sub: String, onDelete: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Row(Modifier.padding(12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.weight(1f)) {
+                Text(title)
+                Text(sub, style = MaterialTheme.typography.bodySmall)
+            }
+            OutlinedButton(onClick = onDelete) { Text("Delete") }
         }
     }
 }

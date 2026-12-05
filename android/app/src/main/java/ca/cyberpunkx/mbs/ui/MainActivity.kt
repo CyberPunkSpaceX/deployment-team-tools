@@ -7,12 +7,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -24,8 +28,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -41,7 +43,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (vm.outboxCount > 0 && vm.settings.configured) vm.flushOutbox()
+        if (vm.settings.configured) {
+            vm.refreshTree()
+            if (vm.outboxCount > 0) vm.sync()
+        }
     }
 }
 
@@ -61,7 +66,10 @@ fun App(vm: AppViewModel) {
         vm.message?.let { snack.showSnackbar(it); vm.message = null }
     }
     BackHandler(enabled = vm.screen != Screen.CAMERA) {
-        vm.screen = if (vm.screen == Screen.PAIR) Screen.SETTINGS else Screen.CAMERA
+        vm.screen = when (vm.screen) {
+            Screen.PAIR -> Screen.SETTINGS
+            else -> Screen.CAMERA
+        }
     }
 
     Scaffold(
@@ -69,8 +77,10 @@ fun App(vm: AppViewModel) {
             TopAppBar(
                 title = {
                     Text(when (vm.screen) {
-                        Screen.CAMERA -> "Multi Barcode Scanner"
+                        Screen.CAMERA -> "Scan barcodes"
                         Screen.REVIEW -> "Review (${vm.devices.size})"
+                        Screen.PHOTOS -> "Site photos"
+                        Screen.NOTES -> "Notes"
                         Screen.SETTINGS -> "Settings"
                         Screen.OUTBOX -> "Outbox"
                         Screen.PAIR -> "Pair with server"
@@ -80,12 +90,28 @@ fun App(vm: AppViewModel) {
                     if (vm.screen == Screen.CAMERA && vm.devices.isNotEmpty()) {
                         TextButton(onClick = { vm.screen = Screen.REVIEW }) { Text("Review ${vm.devices.size}") }
                     }
-                    TextButton(onClick = { vm.screen = Screen.OUTBOX }) {
-                        BadgedBox(badge = { if (vm.outboxCount > 0) Badge { Text("${vm.outboxCount}") } }) { Text("Outbox") }
-                    }
                     TextButton(onClick = { vm.screen = Screen.SETTINGS }) { Text("⚙") }
                 },
             )
+        },
+        bottomBar = {
+            NavigationBar {
+                val tab = when (vm.screen) {
+                    Screen.CAMERA, Screen.REVIEW -> Screen.CAMERA
+                    Screen.PAIR -> Screen.SETTINGS
+                    else -> vm.screen
+                }
+                NavigationBarItem(selected = tab == Screen.CAMERA, onClick = {
+                    vm.screen = if (vm.devices.isNotEmpty() && vm.screen == Screen.CAMERA) Screen.REVIEW else Screen.CAMERA
+                }, icon = { Text("▥") }, label = { Text("Scan") })
+                NavigationBarItem(selected = tab == Screen.PHOTOS, onClick = { vm.screen = Screen.PHOTOS },
+                    icon = { Text("📷") }, label = { Text("Photos") })
+                NavigationBarItem(selected = tab == Screen.NOTES, onClick = { vm.screen = Screen.NOTES },
+                    icon = { Text("📝") }, label = { Text("Notes") })
+                NavigationBarItem(selected = tab == Screen.OUTBOX, onClick = { vm.screen = Screen.OUTBOX }, icon = {
+                    BadgedBox(badge = { if (vm.outboxCount > 0) Badge { Text("${vm.outboxCount}") } }) { Text("📤") }
+                }, label = { Text("Outbox") })
+            }
         },
         snackbarHost = { SnackbarHost(snack) },
     ) { pad ->
@@ -94,6 +120,8 @@ fun App(vm: AppViewModel) {
                 Screen.CAMERA -> CameraScreen(vm, pairing = false)
                 Screen.PAIR -> CameraScreen(vm, pairing = true)
                 Screen.REVIEW -> ReviewScreen(vm)
+                Screen.PHOTOS -> PhotosScreen(vm)
+                Screen.NOTES -> NotesScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.OUTBOX -> OutboxScreen(vm)
             }

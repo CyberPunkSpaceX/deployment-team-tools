@@ -63,6 +63,14 @@ fun ReviewScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
         }
+        if (vm.selection.projectId > 0) {
+            item {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.Switch(vm.attachScanToRoom, { vm.attachScanToRoom = it })
+                    Text("  File under ${vm.selection.label(vm.tree)}", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
         itemsIndexed(vm.devices) { i, d -> DeviceCard(vm, i, d) }
         item {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -73,7 +81,7 @@ fun ReviewScreen(vm: AppViewModel) {
             Button(
                 onClick = { vm.send() }, enabled = !vm.busy && vm.devices.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-            ) { Text(if (vm.settings.configured) "Send ${vm.devices.size} device(s) to server" else "Save ${vm.devices.size} device(s) to outbox") }
+            ) { Text(if (vm.settings.configured) "Send ${vm.devices.size} device(s) + label photo" else "Save ${vm.devices.size} device(s) to outbox") }
         }
     }
 }

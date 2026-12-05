@@ -13,7 +13,15 @@ def _imgs(photos: list[dict]) -> str:
     )
 
 
-def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict]) -> str:
+def _notes(notes: list[dict]) -> str:
+    if not notes:
+        return ""
+    lis = "".join(f"<li>{escape(n['text'])}</li>" for n in sorted(notes, key=lambda n: n["created_at"]))
+    return f'<h3>Notes</h3><ul class="notes">{lis}</ul>'
+
+
+def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None) -> str:
+    notes = notes or []
     by_room: dict = {}
     for p in photos:
         if p["phase"] == "label":
@@ -21,9 +29,12 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
         by_room.setdefault(p["room_id"], {}).setdefault(p["phase"], []).append(p)
     room_names = {r["id"]: r["name"] for r in rooms}
     sections = []
-    order = [r["id"] for r in rooms if r["id"] in by_room] + ([None] if None in by_room else [])
+    noted = {n["room_id"] for n in notes}
+    order = [r["id"] for r in rooms if r["id"] in by_room or r["id"] in noted]
+    if None in by_room or None in noted:
+        order.append(None)
     for rid in order:
-        ph = by_room[rid]
+        ph = by_room.get(rid, {})
         name = room_names.get(rid, "General")
         devices = [i for i in items if i.get("room_id") == rid]
         dev_html = ""
@@ -43,6 +54,7 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
     <div><h3>After</h3><div class="grid">{_imgs(ph.get("after", []))}</div></div>
   </div>
   {during}
+  {_notes([n for n in notes if n["room_id"] == rid])}
   {dev_html}
 </section>""")
     body = "".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>"
@@ -61,6 +73,7 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
  .grid img {{ width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; }}
  .none {{ color: #9ca3af; font-style: italic; }}
  table {{ border-collapse: collapse; font-size: 12px; }} td, th {{ border: 1px solid #e5e7eb; padding: 3px 8px; text-align: left; font-family: ui-monospace, monospace; }}
+ ul.notes {{ margin: 4px 0; padding-left: 18px; white-space: pre-wrap; }}
  .noprint a {{ color: #22d3ee; }}
  @media print {{ .noprint {{ display: none; }} header {{ background: #fff; color: #111; padding: 0 0 12px; }} main {{ padding: 0; }} }}
 </style></head><body>

@@ -5,20 +5,29 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ca.cyberpunkx.mbs.data.Api
+import ca.cyberpunkx.mbs.data.Client
+import ca.cyberpunkx.mbs.data.NoteOutbox
 import ca.cyberpunkx.mbs.data.Outbox
+import ca.cyberpunkx.mbs.data.PhotoOutbox
+import ca.cyberpunkx.mbs.data.Selection
 import ca.cyberpunkx.mbs.data.Settings
+import ca.cyberpunkx.mbs.data.TreeCache
 import ca.cyberpunkx.mbs.scan.Device
 import ca.cyberpunkx.mbs.scan.LabelAnalyzer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
-enum class Screen { CAMERA, REVIEW, SETTINGS, OUTBOX, PAIR }
+enum class Screen { CAMERA, REVIEW, PHOTOS, NOTES, SETTINGS, OUTBOX, PAIR }
 
 /** One editable device on the review screen. Snapshot-state backed so edits recompose. */
 class EditableDevice(d: Device, val photoIndex: Int) {
@@ -39,19 +48,39 @@ class Photo(val bitmap: Bitmap)
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val ctx get() = getApplication<Application>()
     private val outbox = Outbox(app)
+    private val photoOutbox = PhotoOutbox(app)
+    private val noteOutbox = NoteOutbox(app)
+    private val syncLock = Mutex()
 
     var screen by mutableStateOf(Screen.CAMERA)
     var settings by mutableStateOf(Settings.load(app))
         private set
     var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
-    var outboxCount by mutableIntStateOf(outbox.all().size)
+    var outboxCount by mutableIntStateOf(0)
         private set
 
+    // scanner review
     val devices = mutableStateListOf<EditableDevice>()
     val photos = mutableStateListOf<Photo>()
+    var attachScanToRoom by mutableStateOf(true)
+
+    // clients / sites / projects / rooms
+    var tree by mutableStateOf<List<Client>>(TreeCache.load(app))
+        private set
+    var selection by mutableStateOf(Selection.load(app))
+        private set
+    val photoCounts = mutableStateMapOf<String, Int>()
+    var lastUploaded by mutableStateOf("")
+    var phase by mutableStateOf("before")
+
+    init { refreshOutboxCount() }
 
     fun toast(msg: String) { message = msg }
+
+    private fun refreshOutboxCount() {
+        outboxCount = outbox.all().size + photoOutbox.all().size + noteOutbox.all().size
+    }
 
     fun saveSettings(s: Settings) {
         Settings.save(ctx, s)
@@ -63,6 +92,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         toast("Paired with $url")
         screen = Screen.SETTINGS
         testConnection()
+        refreshTree()
     }
 
     fun testConnection() = viewModelScope.launch {
@@ -70,6 +100,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         message = runCatching { Api.ping(settings) }.getOrElse { "Can't reach server: ${it.message}" }
         busy = false
     }
+
+    // ------------------------------------------------------------------ scanner
 
     /** Analyze a photo (camera snap or gallery) and append its devices to the review list. */
     fun analyze(bitmap: Bitmap) = viewModelScope.launch {
@@ -100,55 +132,188 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         photos.clear()
     }
 
-    /** Send the reviewed devices. If the network is having a moment, park them in the outbox. */
+    /** Queue the batch (+ its label photos) and try to sync. Nothing is lost if the network isn't there. */
     fun send() = viewModelScope.launch {
         val list = devices.map { it.toDevice() }.filterNot { it.isEmpty() }
         if (list.isEmpty()) { toast("Nothing to send"); return@launch }
-        val batch = Outbox.batchJson(list, settings)
         busy = true
-        if (!settings.configured) {
-            outbox.add(batch)
-            message = "Saved to outbox. Pair with the server in Settings to send it."
-        } else {
-            message = try {
-                val r = Api.send(settings, batch)
-                "Sent ${r.count} device(s) as batch #${r.batchId}" +
-                    if (r.duplicates > 0) " · ${r.duplicates} already existed (flagged DUP)" else ""
-            } catch (e: Exception) {
-                outbox.add(batch)
-                "Couldn't send (${e.message}). Saved to outbox, retry later."
+        val sel = selection
+        val useRoom = attachScanToRoom && sel.projectId > 0
+        val batch = Outbox.batchJson(list, settings, projectId = if (useRoom) sel.projectId else 0, roomId = if (useRoom) sel.roomId else 0)
+        val localId = batch.getString("local_id")
+        withContext(Dispatchers.IO) {
+            photos.forEach { p ->
+                photoOutbox.add(PhotoOutbox.jpegFile(ctx, p.bitmap), "label", 0, 0, batchLocalId = localId)
             }
+            outbox.add(batch)
         }
-        outboxCount = outbox.all().size
         clearReview()
         screen = Screen.CAMERA
         busy = false
+        sync(announce = true)
     }
 
-    fun flushOutbox() = viewModelScope.launch {
-        if (!settings.configured) { toast("Pair with the server first"); return@launch }
-        busy = true
-        var ok = 0
-        var failed: String? = null
-        for (b in outbox.all()) {
-            try {
-                Api.send(settings, b)
-                outbox.remove(b.optString("local_id"))
-                ok++
-            } catch (e: Exception) {
-                failed = e.message
-                break
-            }
+    // ------------------------------------------------------------------ sync
+
+    /** Push everything queued: scan batches, then photos (label photos need their batch id), then notes. */
+    fun sync(announce: Boolean = false) = viewModelScope.launch {
+        if (!settings.configured) {
+            refreshOutboxCount()
+            if (announce) toast("Saved on the phone. Pair with the server in Settings to upload.")
+            return@launch
         }
-        outboxCount = outbox.all().size
-        message = if (failed == null) "Sent $ok batch(es). Outbox empty." else "Sent $ok, then: $failed"
-        busy = false
+        syncLock.withLock {
+            var batches = 0; var devicesSent = 0; var dupes = 0; var pics = 0; var notes = 0
+            var error: String? = null
+            for (b in outbox.all()) {
+                try {
+                    val r = Api.send(settings, b)
+                    photoOutbox.assignBatch(b.optString("local_id"), r.batchId)
+                    outbox.remove(b.optString("local_id"))
+                    batches++; devicesSent += r.count; dupes += r.duplicates
+                } catch (e: Exception) { error = e.message; break }
+            }
+            if (error == null) for (p in photoOutbox.all()) {
+                if (p.optString("phase") == "label" && p.optLong("batch_id") == 0L) continue // batch not sent yet
+                try {
+                    lastUploaded = Api.uploadPhoto(settings, File(p.optString("file")), p.optString("phase"),
+                        p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"))
+                    photoOutbox.remove(p.optString("id"))
+                    pics++
+                } catch (e: Exception) { error = e.message; break }
+            }
+            if (error == null) for (n in noteOutbox.all()) {
+                try {
+                    Api.saveNote(settings, n)
+                    noteOutbox.remove(n.optString("local_id"))
+                    notes++
+                } catch (e: Exception) { error = e.message; break }
+            }
+            refreshOutboxCount()
+            if (announce || error != null || batches + pics + notes > 0) {
+                val parts = buildList {
+                    if (batches > 0) add("$devicesSent device(s)" + if (dupes > 0) " ($dupes already existed)" else "")
+                    if (pics > 0) add("$pics photo(s)")
+                    if (notes > 0) add("$notes note(s)")
+                }
+                message = when {
+                    error != null -> "Upload paused: $error. ${outboxCount} item(s) waiting in the outbox."
+                    parts.isEmpty() -> "Nothing to upload"
+                    else -> "Uploaded " + parts.joinToString(", ")
+                }
+            }
+            if (pics > 0 && selection.projectId > 0) loadCounts()
+        }
     }
 
     fun outboxItems() = outbox.all()
+    fun photoOutboxItems() = photoOutbox.all()
+    fun noteOutboxItems() = noteOutbox.all()
 
-    fun deleteOutbox(id: String) {
-        outbox.remove(id)
-        outboxCount = outbox.all().size
+    fun deleteOutbox(id: String) { outbox.remove(id); refreshOutboxCount() }
+    fun deletePhotoOutbox(id: String) { photoOutbox.remove(id); refreshOutboxCount() }
+    fun deleteNoteOutbox(id: String) { noteOutbox.remove(id); refreshOutboxCount() }
+
+    // ------------------------------------------------------------------ sites & photos
+
+    fun refreshTree() = viewModelScope.launch {
+        if (!settings.configured) return@launch
+        runCatching { Api.tree(settings) }
+            .onSuccess { json -> TreeCache.save(ctx, json); tree = TreeCache.parse(json); fixSelection() }
+            .onFailure { toast("Couldn't load clients (${it.message}). Showing the last saved list.") }
+        if (selection.projectId > 0) loadCounts()
+    }
+
+    private fun fixSelection() {
+        val s = selection
+        val c = tree.firstOrNull { it.id == s.clientId }
+        val site = c?.sites?.firstOrNull { it.id == s.siteId }
+        val p = site?.projects?.firstOrNull { it.id == s.projectId }
+        val r = site?.rooms?.firstOrNull { it.id == s.roomId }
+        select(Selection(c?.id ?: 0, site?.id ?: 0, p?.id ?: 0, r?.id ?: 0))
+    }
+
+    fun select(s: Selection) {
+        selection = s
+        Selection.save(ctx, s)
+        if (s.projectId > 0) loadCounts() else photoCounts.clear()
+    }
+
+    fun loadCounts() = viewModelScope.launch {
+        val pid = selection.projectId
+        if (pid <= 0 || !settings.configured) return@launch
+        runCatching { Api.photoCounts(settings, pid) }.onSuccess { photoCounts.clear(); photoCounts.putAll(it) }
+    }
+
+    /** Create a client/site/project/room on the server and select it. kind = clients|sites|projects|rooms */
+    fun create(kind: String, name: String) = viewModelScope.launch {
+        if (!settings.configured) { toast("Pair with the server first (Settings)"); return@launch }
+        val s = selection
+        val parent: Long? = when (kind) {
+            "clients" -> null
+            "sites" -> s.clientId.takeIf { it > 0 }
+            else -> s.siteId.takeIf { it > 0 }
+        }
+        if (kind != "clients" && parent == null) { toast("Pick the ${if (kind == "sites") "client" else "site"} first"); return@launch }
+        busy = true
+        try {
+            val id = Api.create(settings, kind, name.trim(), parent)
+            val json = Api.tree(settings)
+            TreeCache.save(ctx, json)
+            tree = TreeCache.parse(json)
+            select(when (kind) {
+                "clients" -> Selection(clientId = id)
+                "sites" -> s.copy(siteId = id, projectId = 0, roomId = 0)
+                "projects" -> s.copy(projectId = id)
+                else -> s.copy(roomId = id)
+            })
+        } catch (e: Exception) {
+            toast("Couldn't create: ${e.message}")
+        } finally {
+            busy = false
+        }
+    }
+
+    /** Queue before/after photos for the selected project+room and upload them. */
+    fun addSitePhotos(files: List<File>) {
+        val s = selection
+        if (s.projectId <= 0) { toast("Pick a client, site and project first"); files.forEach { it.delete() }; return }
+        files.forEach { photoOutbox.add(it, phase, s.projectId, s.roomId) }
+        refreshOutboxCount()
+        sync(announce = true)
+    }
+
+    /** Decode + shrink one at a time (ten 50 MP photos at once is how apps die). */
+    fun addSiteUris(uris: List<android.net.Uri>) = viewModelScope.launch {
+        if (selection.projectId <= 0) { toast("Pick a client, site and project first"); return@launch }
+        busy = true
+        val files = withContext(Dispatchers.IO) {
+            uris.mapNotNull { u ->
+                runCatching { PhotoOutbox.jpegFile(ctx, ImageUtil.decode(ctx, u, 3200)) }.getOrNull()
+            }
+        }
+        busy = false
+        if (files.size < uris.size) toast("${uris.size - files.size} photo(s) couldn't be read")
+        addSitePhotos(files)
+    }
+
+    // ------------------------------------------------------------------ notes
+
+    val notes = mutableStateListOf<org.json.JSONObject>()
+
+    fun loadNotes() = viewModelScope.launch {
+        val pid = selection.projectId
+        notes.clear()
+        if (pid <= 0 || !settings.configured) return@launch
+        runCatching { Api.notes(settings, pid) }.onSuccess { notes.addAll(it) }
+    }
+
+    fun saveNote(text: String, serverId: Long = 0) {
+        val s = selection
+        if (s.projectId <= 0) { toast("Pick a project first"); return }
+        if (text.isBlank()) return
+        noteOutbox.add(NoteOutbox.note(text.trim(), s.projectId, s.roomId, settings.deviceName, serverId))
+        refreshOutboxCount()
+        viewModelScope.launch { sync(announce = true).join(); loadNotes() }
     }
 }

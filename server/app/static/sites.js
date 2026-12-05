@@ -84,7 +84,19 @@ async function showProject(pid) {
     <p class="small muted">Files land in <code>${esc(c.name)}/${esc(s.name)}/${esc(p.name)}/&lt;Room&gt;/</code> named <code>${esc(c.name)} - ${esc(s.name)} - ${esc(p.name)} - &lt;Room&gt; - Before - 001.jpg</code>. Drag photos onto a cell to upload.</p>
     <table class="rooms"><thead><tr><th>Room</th><th>Before</th><th>After</th></tr></thead><tbody>
       ${rooms.map((r) => `<tr><td><b>${esc(r.name)}</b>${r.id ? ` <a class="mini" data-room-rename="${r.id}" data-name="${esc(r.name)}">✎</a>` : ''}</td><td>${cell(r.id, 'before')}</td><td>${cell(r.id, 'after')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">No rooms yet. Add one: Server Room, IDF 2, Reception…</td></tr>'}
-    </tbody></table>`;
+    </tbody></table>
+    <h3>Notes</h3>
+    <div class="notebox">
+      <textarea id="noteText" rows="4" placeholder="Type, or hit 🎙 and talk. Rack 3 patch panel relabelled, client wants a quote for IDF 2…"></textarea>
+      <div class="actions">
+        <select id="noteRoom"><option value="">General (no room)</option>${s.rooms.map((r) => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
+        <button class="secondary" id="mic">🎙 Dictate</button>
+        <button id="saveNote">Save note</button>
+        <button class="secondary" id="cancelNote" hidden>Cancel edit</button>
+      </div>
+    </div>
+    <div id="notes"></div>`;
+  wireNotes(pid, s);
 
   $('#addRoom').onclick = async () => { const n = prompt('Room / location name'); if (n) { try { await post('/api/v1/rooms', { name: n, parent_id: s.id }); load(); } catch (err) { alert(err.message); } } };
   $('#toggleDone').onclick = async () => { await api(`/api/v1/projects/${pid}`, { method: 'PATCH', body: JSON.stringify({ name: p.name, status: p.status === 'done' ? 'active' : 'done' }) }); load(); };
@@ -103,6 +115,51 @@ async function showProject(pid) {
     d.addEventListener('dragleave', () => d.classList.remove('over'));
     d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('over'); upload(d, e.dataTransfer.files); });
   });
+}
+
+let editingNote = null;
+async function wireNotes(pid, site) {
+  const rooms = Object.fromEntries(site.rooms.map((r) => [r.id, r.name]));
+  const { notes } = await api(`/api/v1/projects/${pid}/notes`);
+  $('#notes').innerHTML = notes.map((n) => `<div class="note" data-id="${n.id}">
+      <div class="small muted">${esc(rooms[n.room_id] || 'General')} · ${esc(n.updated_at.slice(0, 16).replace('T', ' '))} · ${esc(n.source)}
+        <a data-edit="${n.id}">edit</a> <a class="del" data-delnote="${n.id}">delete</a></div>
+      <div class="notetext">${esc(n.text)}</div></div>`).join('') || '<p class="muted small">No notes yet.</p>';
+  $('#notes').querySelectorAll('[data-edit]').forEach((a) => a.onclick = () => {
+    const n = notes.find((x) => x.id === +a.dataset.edit);
+    editingNote = n.id; $('#noteText').value = n.text; $('#noteRoom').value = n.room_id ?? '';
+    $('#saveNote').textContent = 'Save changes'; $('#cancelNote').hidden = false; $('#noteText').focus();
+  });
+  $('#notes').querySelectorAll('[data-delnote]').forEach((a) => a.onclick = async () => {
+    if (confirm('Delete this note?')) { await api(`/api/v1/notes/${a.dataset.delnote}`, { method: 'DELETE' }); wireNotes(pid, site); }
+  });
+  $('#cancelNote').onclick = () => { editingNote = null; $('#noteText').value = ''; $('#saveNote').textContent = 'Save note'; $('#cancelNote').hidden = true; };
+  $('#saveNote').onclick = async () => {
+    const text = $('#noteText').value.trim();
+    if (!text) return;
+    const body = JSON.stringify({ text, project_id: pid, room_id: $('#noteRoom').value ? +$('#noteRoom').value : null, source: 'web' });
+    try {
+      await api(editingNote ? `/api/v1/notes/${editingNote}` : '/api/v1/notes', { method: editingNote ? 'PATCH' : 'POST', body });
+      $('#cancelNote').onclick(); wireNotes(pid, site);
+    } catch (err) { alert(err.message); }
+  };
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('#mic').title = 'This browser has no speech recognition (try Chrome or Edge)'; $('#mic').disabled = true; return; }
+  let rec = null;
+  $('#mic').onclick = () => {
+    if (rec) { rec.stop(); return; }
+    rec = new SR(); rec.continuous = true; rec.interimResults = false; rec.lang = navigator.language || 'en-US';
+    rec.onresult = (e) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) {
+        const t = e.results[i][0].transcript.trim();
+        const box = $('#noteText');
+        box.value = box.value ? box.value.trimEnd() + ' ' + t : t.charAt(0).toUpperCase() + t.slice(1);
+      }
+    };
+    rec.onend = () => { rec = null; $('#mic').textContent = '🎙 Dictate'; };
+    rec.onerror = (e) => { if (e.error === 'not-allowed') alert('Microphone blocked. Allow it in the address bar (needs https).'); };
+    rec.start(); $('#mic').textContent = '⏹ Stop';
+  };
 }
 
 async function upload(cellEl, files) {

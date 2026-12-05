@@ -43,6 +43,13 @@ CREATE TABLE IF NOT EXISTS photos (
     source TEXT NOT NULL DEFAULT '',
     taken_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+    text TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id);
 CREATE INDEX IF NOT EXISTS idx_photos_project ON photos(project_id, room_id, phase);
 CREATE INDEX IF NOT EXISTS idx_photos_batch ON photos(batch_id);
 """
@@ -276,3 +283,36 @@ class Sites:
                 d.rmdir()
             except OSError:
                 pass
+
+    # ------------------------------------------------------------ notes
+    def notes(self, project_id: int) -> list[dict]:
+        return [dict(r) for r in self.c.execute(
+            "SELECT * FROM notes WHERE project_id = ? ORDER BY updated_at DESC, id DESC", (project_id,))]
+
+    def save_note(self, note_id: int | None, project_id: int, room_id: int | None, text: str, source: str) -> dict:
+        text = (text or "").strip()
+        if not text:
+            raise ValueError("Note is empty")
+        ctx = self.project_ctx(project_id)
+        if not ctx:
+            raise ValueError("Unknown project")
+        if room_id:
+            room = self._one("SELECT * FROM rooms WHERE id = ?", room_id)
+            if not room or room["site_id"] != ctx["site_id"]:
+                raise ValueError("Room doesn't belong to that project's site")
+        ts = now()
+        with self.db.lock, self.c:
+            if note_id:
+                cur = self.c.execute("UPDATE notes SET text = ?, room_id = ?, project_id = ?, updated_at = ? WHERE id = ?",
+                                     (text, room_id, project_id, ts, note_id))
+                if not cur.rowcount:
+                    raise KeyError("note")
+            else:
+                cur = self.c.execute("INSERT INTO notes(project_id, room_id, text, source, created_at, updated_at)"
+                                     " VALUES (?,?,?,?,?,?)", (project_id, room_id, text, source, ts, ts))
+                note_id = cur.lastrowid
+        return self._one("SELECT * FROM notes WHERE id = ?", note_id)
+
+    def delete_note(self, note_id: int) -> None:
+        with self.db.lock, self.c:
+            self.c.execute("DELETE FROM notes WHERE id = ?", (note_id,))

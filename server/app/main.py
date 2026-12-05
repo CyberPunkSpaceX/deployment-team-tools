@@ -349,7 +349,7 @@ def project_report(project_id: int):
     rooms = [dict(r) for r in db.conn.execute("SELECT * FROM rooms WHERE site_id = ? ORDER BY name", (ctx["site_id"],))]
     items = [dict(r) for r in db.conn.execute(
         "SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
-    return render_report(ctx, rooms, sites.photos(project_id=project_id), items)
+    return render_report(ctx, rooms, sites.photos(project_id=project_id), items, sites.notes(project_id))
 
 
 @app.get("/projects/{project_id}/photos.zip", dependencies=[Depends(require_user)])
@@ -371,6 +371,43 @@ def project_zip(project_id: int):
     name = " - ".join(clean(x) for x in (ctx["client"], ctx["site"], ctx["project"])) + ".zip"
     return StreamingResponse(buf, media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- notes
+class NoteIn(BaseModel):
+    text: str
+    project_id: int
+    room_id: int | None = None
+    source: str = ""
+
+
+@app.get("/api/v1/projects/{project_id}/notes", dependencies=[Depends(user_or_token)])
+def list_notes(project_id: int):
+    return {"notes": sites.notes(project_id)}
+
+
+@app.post("/api/v1/notes", dependencies=[Depends(user_or_token)])
+def add_note(n: NoteIn):
+    try:
+        return sites.save_note(None, n.project_id, n.room_id, n.text, n.source)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.patch("/api/v1/notes/{note_id}", dependencies=[Depends(user_or_token)])
+def edit_note(note_id: int, n: NoteIn):
+    try:
+        return sites.save_note(note_id, n.project_id, n.room_id, n.text, n.source)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except KeyError as e:
+        raise HTTPException(404, "No such note") from e
+
+
+@app.delete("/api/v1/notes/{note_id}", dependencies=[Depends(require_user)])
+def remove_note(note_id: int):
+    sites.delete_note(note_id)
+    return {"ok": True}
 
 
 @app.get("/sites", response_class=HTMLResponse)

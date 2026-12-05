@@ -54,3 +54,7 @@ table.rooms { min-width:0; } table.rooms td { width:45%; } table.rooms td:first-
 figure { margin:0; width:130px; } figure img { width:130px; height:98px; object-fit:cover; border-radius:5px; display:block; }
 figcaption { font-size:10px; color:var(--muted); word-break:break-all; } .del { color:var(--bad); cursor:pointer; }
 td img.label { width:64px; height:48px; object-fit:cover; border-radius:4px; }
+.notebox textarea { width:100%; font:inherit; color:var(--text); background:#0f1522; border:1px solid var(--line); border-radius:6px; padding:8px; }
+.notebox .actions { margin:6px 0 12px; }
+.note { border-left:3px solid var(--acc); padding:4px 10px; margin:8px 0; background:var(--panel); border-radius:4px; }
+.note a { cursor:pointer; margin-left:6px; } .notetext { white-space:pre-wrap; }

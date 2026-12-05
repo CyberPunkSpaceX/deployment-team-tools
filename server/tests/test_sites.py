@@ -90,3 +90,20 @@ def test_bad_uploads():
                files={"file": ("x.jpg", b"not an image", "image/jpeg")}, headers=H)
     assert r.status_code == 400
     assert c.post("/api/v1/sites", json={"name": "Orphan"}, headers=H).status_code == 400  # no parent
+
+
+def test_notes_crud_and_report():
+    cl = c.post("/api/v1/clients", json={"name": "Initech"}, headers=H).json()
+    site = c.post("/api/v1/sites", json={"name": "Tower", "parent_id": cl["id"]}, headers=H).json()
+    proj = c.post("/api/v1/projects", json={"name": "TPS cabling", "parent_id": site["id"]}, headers=H).json()
+    room = c.post("/api/v1/rooms", json={"name": "Basement", "parent_id": site["id"]}, headers=H).json()
+    n = c.post("/api/v1/notes", json={"text": "Stapler missing", "project_id": proj["id"], "room_id": room["id"], "source": "Pixel"}, headers=H)
+    assert n.status_code == 200
+    nid = n.json()["id"]
+    assert c.patch(f"/api/v1/notes/{nid}", json={"text": "Stapler found", "project_id": proj["id"], "room_id": room["id"]}, headers=H).json()["text"] == "Stapler found"
+    assert c.post("/api/v1/notes", json={"text": "  ", "project_id": proj["id"]}, headers=H).status_code == 400
+    assert len(c.get(f"/api/v1/projects/{proj['id']}/notes", headers=H).json()["notes"]) == 1
+    c.post("/login", data={"password": "pw"})
+    rep = c.get(f"/projects/{proj['id']}/report").text
+    assert "Stapler found" in rep and "Basement" in rep
+    assert c.delete(f"/api/v1/notes/{nid}").status_code == 200

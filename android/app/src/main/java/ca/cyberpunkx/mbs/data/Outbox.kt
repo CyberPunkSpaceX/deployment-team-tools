@@ -33,7 +33,7 @@ class Outbox(ctx: Context) {
     }
 
     companion object {
-        fun batchJson(devices: List<Device>, s: Settings, note: String = ""): JSONObject {
+        fun batchJson(devices: List<Device>, s: Settings, note: String = "", projectId: Long = 0, roomId: Long = 0): JSONObject {
             val arr = JSONArray()
             devices.filterNot { it.isEmpty() }.forEach { d ->
                 arr.put(JSONObject().apply {
@@ -57,6 +57,8 @@ class Outbox(ctx: Context) {
                 put("source", s.deviceName)
                 put("location", s.location)
                 put("note", note)
+                if (projectId > 0) put("project_id", projectId)
+                if (roomId > 0) put("room_id", roomId)
                 put("devices", arr)
             }
         }
