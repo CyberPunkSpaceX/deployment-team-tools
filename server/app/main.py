@@ -30,6 +30,7 @@ from .export import build_xlsx
 from .media import make_thumb, normalize_jpeg
 from .report import render_report
 from .seed import load_sample, remove_sample
+from .sharepoint import GraphError, SharePoint, data_uri
 from .sites import Sites, clean
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
@@ -726,6 +727,83 @@ def sample_load(p: Principal = Depends(admin_user)):
 @app.delete("/api/admin/sample")
 def sample_remove(_: Principal = Depends(admin_user)):
     return {"removed": remove_sample(db, sites)}
+
+
+# ================================================================ admin: SharePoint mirror
+def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
+    """What a project looks like in SharePoint besides its photos: scans sheet, notes, client report."""
+    ctx = sites.project_ctx(pid)
+    if not ctx:
+        return []
+    tag = " - ".join(clean(x) for x in (ctx["client"], ctx["site"], ctx["project"]))
+    out: list[tuple[str, str, bytes]] = []
+    rows = list(reversed(_enrich(db.list_items(None, "", pid))))
+    if rows:
+        out.append(("scans", f"Scans - {tag}.xlsx", build_xlsx(rows, PUBLIC_URL)))
+    notes = sites.notes(pid)
+    rooms = [dict(r) for r in db.conn.execute("SELECT * FROM rooms WHERE site_id = ? ORDER BY name", (ctx["site_id"],))]
+    if notes:
+        rn = {r["id"]: r["name"] for r in rooms}
+        txt = "\n\n".join(f"[{n['updated_at'][:16].replace('T', ' ')}] {rn.get(n['room_id'], 'General')} ({n['source']})\n{n['text']}"
+                           for n in sorted(notes, key=lambda n: n["created_at"]))
+        out.append(("notes", f"Notes - {tag}.txt", txt.encode()))
+    photos = sites.photos(project_id=pid)
+    if photos or notes or rows:
+        def src(ph):
+            try:
+                return data_uri(make_thumb((PHOTOS_DIR / ph["path"]).read_bytes(), 1000))
+            except OSError:
+                return ""
+        items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (pid,))]
+        html = render_report(ctx, rooms, photos, items_, notes, img_src=src)
+        out.append(("report", f"Client report - {tag}.html", html.encode()))
+    return out
+
+
+sharepoint = SharePoint(db, sites, PHOTOS_DIR, DATA_DIR / ".sharepoint_client_secret", _project_files)
+if os.environ.get("DTT_SYNC", "1") == "1":
+    sharepoint.start()
+
+
+class SPConfig(BaseModel):
+    tenant_id: str | None = None
+    client_id: str | None = None
+    client_secret: str | None = None   # write-only: never sent back
+    site_url: str | None = None
+    library: str | None = None
+    folder: str | None = None
+    enabled: bool | None = None
+
+
+@app.get("/api/admin/sharepoint")
+def sp_get(_: Principal = Depends(admin_user)):
+    return sharepoint.public_config()
+
+
+@app.post("/api/admin/sharepoint")
+def sp_save(cfg: SPConfig, _: Principal = Depends(admin_user)):
+    data = cfg.model_dump(exclude={"client_secret"})
+    if cfg.enabled is not None:
+        data["enabled"] = "1" if cfg.enabled else "0"
+    return sharepoint.save_config(data, cfg.client_secret)
+
+
+@app.post("/api/admin/sharepoint/test")
+def sp_test(_: Principal = Depends(admin_user)):
+    try:
+        return sharepoint.test()
+    except GraphError as e:
+        raise HTTPException(400, f"SharePoint said no: {e}") from e
+    except Exception as e:  # noqa: BLE001 - DNS, proxy, typo'd URL...
+        raise HTTPException(400, f"Couldn't reach Microsoft: {e}") from e
+
+
+@app.post("/api/admin/sharepoint/sync")
+def sp_sync(_: Principal = Depends(admin_user)):
+    if not sharepoint.ready():
+        raise HTTPException(400, "Fill in and enable the SharePoint settings first.")
+    sharepoint.sync_now()
+    return {"queued": True}
 
 
 # ================================================================ generic CRUD (must stay last: catch-all paths)
