@@ -68,7 +68,6 @@ def clean(name: str) -> str:
 class Sites:
     def __init__(self, db: DB, photos_dir: Path):
         self.db = db
-        self.c = db.conn
         self.root = photos_dir
         self.root.mkdir(parents=True, exist_ok=True)
         self.c.executescript(SCHEMA)
@@ -81,6 +80,10 @@ class Sites:
             self.c.execute("ALTER TABLE items ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
             self.c.execute("ALTER TABLE items ADD COLUMN room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL")
         self.c.commit()
+
+    @property
+    def c(self):
+        return self.db.conn
 
     # ------------------------------------------------------------ tree
     def tree(self) -> list[dict]:
