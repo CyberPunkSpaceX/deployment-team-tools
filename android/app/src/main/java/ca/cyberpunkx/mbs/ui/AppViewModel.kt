@@ -99,6 +99,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         refreshTree()
     }
 
+    fun pairWithCode(url: String, code: String) = viewModelScope.launch {
+        val u = url.trim().trimEnd('/')
+        if (!(u.startsWith("https://") || u.startsWith("http://"))) { toast("Server URL must start with https://"); return@launch }
+        busy = true
+        runCatching { Api.claimCode(u, code) }
+            .onSuccess { token -> busy = false; pairWith(u, token) }
+            .onFailure { busy = false; toast("Pairing failed: ${it.message}") }
+    }
+
     fun testConnection() = viewModelScope.launch {
         busy = true
         message = runCatching { Api.ping(settings) }.getOrElse { "Can't reach server: ${it.message}" }

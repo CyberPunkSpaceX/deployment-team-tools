@@ -68,6 +68,13 @@ object Api {
             parse(body)
         }
 
+    /** Swap a short pairing code (e.g. "K7Q4-MZP2") for this phone's token. */
+    suspend fun claimCode(serverUrl: String, code: String): String = withContext(Dispatchers.IO) {
+        val req = Request.Builder().url("${serverUrl.trim().trimEnd('/')}/api/v1/pair/claim")
+            .post(JSONObject().put("code", code.trim()).toString().toRequestBody(JSON)).build()
+        call(req) { JSONObject(it).getString("token") }
+    }
+
     /** Raw JSON of /api/v1/tree, so it can be cached as-is for offline use. */
     suspend fun tree(s: Settings): String = withContext(Dispatchers.IO) {
         call(authed(s, "/api/v1/tree").build()) { it }

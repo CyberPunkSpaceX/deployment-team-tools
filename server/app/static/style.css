@@ -81,3 +81,4 @@ details.tree { background:var(--panel); border:1px solid var(--line); border-rad
 .access label { display:inline-flex; gap:6px; align-items:center; margin:2px 0; } .access input[type=checkbox] { width:auto; margin:0; }
 .access summary { list-style-position:outside; } .access .lvl { margin-left:18px; }
 td.nowrap { white-space:nowrap; } td.nowrap button { margin-left:6px; }
+.paircode { font:700 34px/1.2 ui-monospace,Menlo,Consolas,monospace; letter-spacing:4px; text-align:center; margin:6px 0; user-select:all; }

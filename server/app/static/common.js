@@ -52,6 +52,10 @@ function pairDialog(userId, forName) {
       $('#pairOut', d).innerHTML = `<div class="qr">${r.svg}</div>
         <p class="small"><b>Phone in your other hand?</b> In the app: <b>⚙ Settings → 📷 Scan pairing QR</b> and point it here
           (your normal camera works too: it opens a page with an <i>Open in app</i> button).</p>
+        <p class="small">Camera being difficult? In the app: <b>⚙ Settings → Pair with a code</b>, server
+          <code>${esc(r.url)}</code>, code:</p>
+        <p class="paircode">${esc(r.code)}</p>
+        <p class="small muted">The code works once, for 10 minutes.</p>
         <p><a class="btn" href="${esc(appLink(r.app_link))}">📱 Reading this on the phone itself? Open in app</a></p>
         <p class="small muted">Works for one phone, shown only now. Treat it like a password.<br>Server: <code>${esc(r.url)}</code></p>`;
       $('#pairGo', d).remove();

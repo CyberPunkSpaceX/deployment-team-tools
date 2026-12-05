@@ -56,6 +56,7 @@ import ca.cyberpunkx.mbs.data.Settings
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
 import kotlin.math.max
 
 private const val MAX_SIDE = 4032
@@ -78,7 +79,17 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             runCatching { ImageUtil.decode(context, uri, MAX_SIDE) }
-                .onSuccess { vm.analyze(it) }
+                .onSuccess { bmp ->
+                    if (!pairing) vm.analyze(bmp)
+                    else BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build())
+                        .process(InputImage.fromBitmap(bmp, 0))
+                        .addOnSuccessListener { codes ->
+                            val hit = codes.firstNotNullOfOrNull { b -> b.rawValue?.let { Settings.fromPairingPayload(it) } }
+                            if (hit != null) vm.pairWith(hit.first, hit.second)
+                            else vm.toast(if (codes.isEmpty()) "No QR code in that picture." else "That QR isn't a pairing code.")
+                        }
+                        .addOnFailureListener { vm.toast("Couldn't read that picture: ${it.message}") }
+                }
                 .onFailure { vm.toast("Couldn't open that photo: ${it.message}") }
         }
     }
@@ -87,15 +98,20 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
         Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Camera permission is needed to scan. You can still pick a photo from the gallery.", textAlign = TextAlign.Center)
             Button(onClick = { permLauncher.launch(Manifest.permission.CAMERA) }, Modifier.padding(top = 16.dp)) { Text("Allow camera") }
-            if (!pairing) FilledTonalButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.padding(top = 8.dp)) { Text("Pick a photo") }
+            FilledTonalButton(onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, Modifier.padding(top = 8.dp)) {
+                Text(if (pairing) "Pick a screenshot of the QR" else "Pick a photo")
+            }
         }
         return
     }
 
     var liveBoxes by remember { mutableStateOf<List<RectF>>(emptyList()) }
     var torch by remember { mutableStateOf(false) }
+    var paired by remember { mutableStateOf(false) }
+    var seen by remember { mutableStateOf<String?>(null) }   // last non-pairing QR text, so "nothing happens" never happens silently
     val scanner = remember {
-        BarcodeScanning.getClient(BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS).build())
+        BarcodeScanning.getClient(BarcodeScannerOptions.Builder()
+            .setBarcodeFormats(if (pairing) Barcode.FORMAT_QR_CODE else Barcode.FORMAT_ALL_FORMATS).build())
     }
     val controller = remember {
         LifecycleCameraController(context).apply {
@@ -122,9 +138,10 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
                         MlKitAnalyzer(listOf(scanner), CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED, ContextCompat.getMainExecutor(ctx)) { result ->
                             val codes = result.getValue(scanner).orEmpty()
                             liveBoxes = codes.mapNotNull { it.boundingBox?.let { r -> RectF(r) } }
-                            if (pairing) {
-                                codes.firstNotNullOfOrNull { b -> b.rawValue?.let { Settings.fromPairingPayload(it) } }
-                                    ?.let { (url, token) -> vm.pairWith(url, token) }
+                            if (pairing && !paired) {
+                                val hit = codes.firstNotNullOfOrNull { b -> b.rawValue?.let { Settings.fromPairingPayload(it) } }
+                                if (hit != null) { paired = true; vm.pairWith(hit.first, hit.second) }
+                                else codes.firstOrNull()?.rawValue?.let { seen = it.take(60) }
                             }
                         }
                     )
@@ -139,12 +156,19 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
 
         Surface(color = Color(0xAA000000), modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
             Text(
-                if (pairing) "Point at the pairing QR on the web app (Pair phone button)"
+                if (pairing) seen?.let { "I see a QR, but it isn't a pairing code:\n$it" }
+                    ?: "Point at the pairing QR on the web app (📱 Pair my phone). Fill most of the screen with it."
                 else "${liveBoxes.size} barcode(s) in view · fit every label in frame, then Snap",
                 color = Color.White, modifier = Modifier.padding(12.dp), textAlign = TextAlign.Center,
             )
         }
 
+        if (pairing) {
+            FilledTonalButton(
+                onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 28.dp),
+            ) { Text("🖼 Use a screenshot instead") }
+        }
         if (!pairing) {
             Row(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 28.dp),
