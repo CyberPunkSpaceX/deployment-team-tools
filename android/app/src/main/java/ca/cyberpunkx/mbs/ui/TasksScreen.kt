@@ -1,0 +1,131 @@
+package ca.cyberpunkx.mbs.ui
+
+import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import org.json.JSONObject
+import java.io.File
+import java.time.LocalDate
+
+/** Per-project checklist: tick things off, or finish them with a proof photo. Project notes live one tab over. */
+@Composable
+fun TasksScreen(vm: AppViewModel) {
+    val context = LocalContext.current
+    var title by rememberSaveable { mutableStateOf("") }
+    var proofTaskId by rememberSaveable { mutableLongStateOf(0L) }
+    var proofUri by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == Activity.RESULT_OK) {
+            val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+            if (said.isNotBlank()) title = if (title.isBlank()) said.replaceFirstChar { it.uppercase() } else "${title.trimEnd()} $said"
+        }
+    }
+    val takeProof = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val u = proofUri
+        val t = vm.tasks.firstOrNull { it.optLong("id") == proofTaskId }
+        proofUri = null; proofTaskId = 0
+        if (ok && u != null && t != null) vm.finishTaskWithPhoto(t, Uri.parse(u))
+    }
+    fun shootProof(t: JSONObject) {
+        val dir = File(context.cacheDir, "shots").apply { mkdirs() }
+        val f = File(dir, "proof-${System.currentTimeMillis()}.jpg")
+        val u = FileProvider.getUriForFile(context, "${context.packageName}.files", f)
+        proofTaskId = t.optLong("id"); proofUri = u.toString()
+        takeProof.launch(u)
+    }
+
+    LaunchedEffect(vm.selection.projectId) { vm.loadTasks() }
+    val ready = vm.selection.projectId > 0
+    val roomNames = vm.selection.site(vm.tree)?.rooms?.associate { it.id to it.name }.orEmpty()
+    val today = LocalDate.now().toString()
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SitePicker(vm)
+        OutlinedTextField(value = title, onValueChange = { title = it.take(300) }, singleLine = true,
+            label = { Text("New task" + (vm.selection.room(vm.tree)?.let { " in ${it.name}" } ?: "")) },
+            placeholder = { Text("e.g. Mount AP in Room 101") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = {
+                val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say the task")
+                runCatching { dictate.launch(i) }.onFailure { vm.toast("No speech recognizer. Use the keyboard mic.") }
+            }) { Text("🎤 Dictate") }
+            Button(onClick = { vm.addTask(title); title = "" }, enabled = ready && title.isNotBlank()) { Text("＋ Add task") }
+            TextButton(onClick = { vm.loadTasks() }, enabled = ready) { Text("↻") }
+        }
+        vm.tasksError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+        if (!ready) Text("Pick a client, site and project to see its tasks.", style = MaterialTheme.typography.bodyMedium)
+
+        val (done, open) = vm.tasks.partition { it.optInt("done") == 1 }
+        if (ready) Text("To do (${open.size})", style = MaterialTheme.typography.titleSmall)
+        if (ready && open.isEmpty()) Text("Nothing open. Either you're done or someone forgot to write it down.", style = MaterialTheme.typography.bodySmall)
+        open.forEach { TaskCard(it, roomNames, today, vm, ::shootProof) }
+        if (done.isNotEmpty()) Text("Done (${done.size})", style = MaterialTheme.typography.titleSmall)
+        done.forEach { TaskCard(it, roomNames, today, vm, ::shootProof) }
+        Text("Ticked and open tasks both show in the client report. \"📷 Done + photo\" attaches proof; it waits in the Outbox if there's no signal.",
+            style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun TaskCard(t: JSONObject, rooms: Map<Long, String>, today: String, vm: AppViewModel, proof: (JSONObject) -> Unit) {
+    val done = t.optInt("done") == 1
+    val due = t.optString("due_date")
+    val late = !done && due.isNotBlank() && due < today
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+        containerColor = if (done) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = .5f) else MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = done, onCheckedChange = { vm.setTaskDone(t.optLong("id"), it) })
+            Column(Modifier.weight(1f)) {
+                Text(t.optString("title"), style = MaterialTheme.typography.bodyLarge,
+                    textDecoration = if (done) TextDecoration.LineThrough else null)
+                if (t.optString("details").isNotBlank()) Text(t.optString("details"), style = MaterialTheme.typography.bodySmall)
+                val meta = listOfNotNull(
+                    rooms[t.optLong("room_id")]?.let { "📍 $it" },
+                    t.optString("assignee").takeIf { it.isNotBlank() }?.let { "👤 $it" },
+                    due.takeIf { it.isNotBlank() && !done }?.let { "📅 $it" + if (late) " (late)" else "" },
+                    if (t.optLong("photo_id") > 0) "📷 proof" else null,
+                    if (t.optBoolean("pending_proof")) "⏳ proof uploading" else null,
+                ).joinToString(" · ")
+                if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
+                    color = if (late) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (!done) TextButton(onClick = { proof(t) }) { Text("📷 Done\n+ photo") }
+        }
+    }
+}

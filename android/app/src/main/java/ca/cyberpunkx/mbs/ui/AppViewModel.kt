@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { CAMERA, REVIEW, PHOTOS, NOTES, SETTINGS, OUTBOX, PAIR }
+enum class Screen { CAMERA, REVIEW, PHOTOS, TASKS, NOTES, SETTINGS, OUTBOX, PAIR }
 
 /** One editable device on the review screen. Snapshot-state backed so edits recompose. */
 class EditableDevice(d: Device, val photoIndex: Int) {
@@ -245,7 +245,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (p.optString("phase") == "label" && p.optLong("batch_id") == 0L) continue // batch not sent yet
                 try {
                     lastUploaded = Api.uploadPhoto(settings, File(p.optString("file")), p.optString("phase"),
-                        p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"), p.optString("note"))
+                        p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"), p.optString("note"), p.optLong("task_id"))
                     photoOutbox.remove(p.optString("id"))
                     pics++
                     logUpload("📷 " + lastUploaded.ifBlank { p.optString("phase") + " photo" })
@@ -387,5 +387,48 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         noteOutbox.add(NoteOutbox.note(text.trim(), s.projectId, s.roomId, settings.deviceName, serverId))
         refreshOutboxCount()
         viewModelScope.launch { sync(announce = true).join(); loadNotes() }
+    }
+
+    // ------------------------------------------------------------------ tasks
+
+    val tasks = mutableStateListOf<org.json.JSONObject>()
+    var tasksError by mutableStateOf<String?>(null)
+
+    fun loadTasks() = viewModelScope.launch {
+        val pid = selection.projectId
+        if (pid <= 0 || !settings.configured) { tasks.clear(); return@launch }
+        runCatching { Api.tasks(settings, pid) }
+            .onSuccess { tasks.clear(); tasks.addAll(it); tasksError = null }
+            .onFailure { tasksError = "Can't reach the server right now: ${it.message}" }
+    }
+
+    fun addTask(title: String) = viewModelScope.launch {
+        val s = selection
+        if (s.projectId <= 0) { toast("Pick a project first"); return@launch }
+        runCatching { Api.addTask(settings, s.projectId, s.roomId, title.trim()) }
+            .onSuccess { loadTasks() }
+            .onFailure { toast("Couldn't add the task (no signal?): ${it.message}") }
+    }
+
+    fun setTaskDone(id: Long, done: Boolean) = viewModelScope.launch {
+        runCatching { Api.setTaskDone(settings, id, done) }
+            .onSuccess { loadTasks() }
+            .onFailure { toast("Couldn't update the task (no signal?): ${it.message}") }
+    }
+
+    /** Proof photo: queued like any photo, and the server ticks the task off when it lands. Works offline. */
+    fun finishTaskWithPhoto(task: org.json.JSONObject, uri: android.net.Uri) = viewModelScope.launch {
+        val s = selection
+        busy = true
+        val f = withContext(Dispatchers.IO) { runCatching { PhotoOutbox.jpegFile(ctx, ImageUtil.decode(ctx, uri, 3200)) }.getOrNull() }
+        busy = false
+        if (f == null) { toast("Couldn't read that photo"); return@launch }
+        photoOutbox.add(f, "after", s.projectId, task.optLong("room_id"), note = "Proof: " + task.optString("title"),
+            taskId = task.optLong("id"))
+        val i = tasks.indexOfFirst { it.optLong("id") == task.optLong("id") }
+        if (i >= 0) tasks[i] = org.json.JSONObject(task.toString()).put("done", 1).put("pending_proof", true)
+        refreshOutboxCount()
+        sync(announce = true).join()
+        loadTasks()
     }
 }

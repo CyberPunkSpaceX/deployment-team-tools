@@ -575,8 +575,12 @@ async def upload_photo(
     note: str = Form(""),
     source: str = Form(""),
     taken_at: str = Form(""),
+    task_id: int | None = Form(None),    # photo proof: attaches to the task and ticks it off
     p: Principal = Depends(current),
 ):
+    task = sites.task(task_id) if task_id else None
+    if task_id and (not task or task["project_id"] != project_id):
+        raise HTTPException(400, "That task isn't in this project")
     if phase == "label":
         if not batch_id:
             raise HTTPException(400, "Label photos need batch_id")
@@ -598,9 +602,12 @@ async def upload_photo(
     except Exception as e:  # noqa: BLE001 - Pillow raises many things
         raise HTTPException(400, f"Not an image: {e}") from e
     try:
-        return sites.add_photo(jpeg, phase, project_id, room_id, batch_id, note, source or p.username, taken_at)
+        ph = sites.add_photo(jpeg, phase, project_id, room_id, batch_id, note, source or p.username, taken_at)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+    if task:
+        ph["task"] = sites.update_task(task["id"], {"done": True, "photo_id": ph["id"]}, source or p.username)
+    return ph
 
 
 @app.get("/api/v1/projects/{project_id}/photos")
@@ -667,7 +674,8 @@ def project_report(project_id: int, p: Principal = Depends(web_user)):
     ctx = sites.project_ctx(project_id)
     rooms = [dict(r) for r in db.conn.execute("SELECT * FROM rooms WHERE site_id = ? ORDER BY name", (ctx["site_id"],))]
     items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
-    return render_report(ctx, rooms, sites.photos(project_id=project_id), items_, sites.notes(project_id))
+    return render_report(ctx, rooms, sites.photos(project_id=project_id), items_, sites.notes(project_id),
+                         tasks=sites.tasks(project_id))
 
 
 @app.get("/projects/{project_id}/photos.zip")
@@ -733,6 +741,67 @@ def edit_note(note_id: int, n: NoteIn, p: Principal = Depends(current)):
         return sites.save_note(note_id, n.project_id, n.room_id, n.text, n.source or p.username)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
+
+
+# ================================================================ tasks
+class TaskIn(BaseModel):
+    project_id: int
+    title: str = Field(..., max_length=300)
+    details: str = Field("", max_length=4000)
+    assignee: str = Field("", max_length=100)
+    due_date: str = ""
+    room_id: int | None = None
+    done: bool = False
+    photo_id: int | None = None
+
+
+class TaskEdit(BaseModel):
+    title: str | None = Field(None, max_length=300)
+    details: str | None = Field(None, max_length=4000)
+    assignee: str | None = Field(None, max_length=100)
+    due_date: str | None = None
+    room_id: int | None = None
+    done: bool | None = None
+    photo_id: int | None = None
+
+
+def _task(p: Principal, task_id: int) -> dict:
+    t = sites.task(task_id)
+    if not t:
+        raise HTTPException(404, "No such task")
+    need_project(p, t["project_id"])
+    return t
+
+
+@app.get("/api/v1/projects/{project_id}/tasks")
+def list_tasks(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    return {"tasks": sites.tasks(project_id)}
+
+
+@app.post("/api/v1/tasks")
+def add_task(t: TaskIn, p: Principal = Depends(current)):
+    need_project(p, t.project_id)
+    try:
+        return sites.add_task(t.project_id, t.model_dump(exclude={"project_id"}), p.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.patch("/api/v1/tasks/{task_id}")
+def edit_task(task_id: int, t: TaskEdit, p: Principal = Depends(current)):
+    _task(p, task_id)
+    try:
+        return sites.update_task(task_id, t.model_dump(exclude_unset=True), p.username)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/v1/tasks/{task_id}")
+def delete_task(task_id: int, p: Principal = Depends(current)):
+    _task(p, task_id)
+    sites.delete_task(task_id)
+    return {"ok": True}
 
 
 # ================================================================ admin: sample data
@@ -813,14 +882,15 @@ def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
                            for n in sorted(notes, key=lambda n: n["created_at"]))
         out.append(("notes", f"Notes - {tag}.txt", txt.encode()))
     photos = sites.photos(project_id=pid)
-    if photos or notes or rows:
+    tasks = sites.tasks(pid)
+    if photos or notes or rows or tasks:
         def src(ph):
             try:
                 return data_uri(make_thumb((PHOTOS_DIR / ph["path"]).read_bytes(), 1000))
             except OSError:
                 return ""
         items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (pid,))]
-        html = render_report(ctx, rooms, photos, items_, notes, img_src=src)
+        html = render_report(ctx, rooms, photos, items_, notes, img_src=src, tasks=tasks)
         out.append(("report", f"Client report - {tag}.html", html.encode()))
     return out
 
