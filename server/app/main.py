@@ -3,6 +3,7 @@
 The phone posts scans to /api/v1/scans with a bearer token. Humans log in with a
 password, review/edit rows, and export everything to Excel.
 """
+import asyncio
 import hmac
 import io
 import json
@@ -14,12 +15,13 @@ from pathlib import Path
 import qrcode
 import qrcode.image.svg
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
 from .db import DB
+from .auth import Auth
 from .export import build_xlsx
 from .media import make_thumb, normalize_jpeg
 from .report import render_report
@@ -52,7 +54,7 @@ PHOTOS_DIR = Path(os.environ.get("PHOTOS_DIR", str(DATA_DIR / "photos")))
 sites = Sites(db, PHOTOS_DIR)
 THUMBS = DATA_DIR / "thumbs"
 MAX_UPLOAD = 25 * 1024 * 1024
-ADMIN_PASSWORD = _secret("ADMIN_PASSWORD", generate=True)
+auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
 API_TOKEN = _secret("API_TOKEN", generate=True)
 SESSION_SECRET = _secret("SESSION_SECRET", generate=True)
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
@@ -64,8 +66,26 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
 # ---------------------------------------------------------------- auth
+OPEN_PATHS = ("/login", "/logout", "/change-password", "/healthz", "/static/")
+
+
+@app.middleware("http")
+async def first_login_gate(request: Request, call_next):
+    """Until the default admin/admin password is changed, nothing but the change-password page works."""
+    path = request.url.path
+    if auth.must_change and not path.startswith(OPEN_PATHS):
+        if request.method == "GET" and path in ("/", "/sites"):
+            return RedirectResponse("/change-password", 303)  # which bounces to /login if not logged in
+        return JSONResponse({"detail": "The admin password must be changed first (log in to the web app)."}, 403)
+    return await call_next(request)
+
+
+def _logged_in(request: Request) -> bool:
+    return bool(request.session.get("user")) and request.session.get("pwv") == auth.version
+
+
 def require_user(request: Request):
-    if not request.session.get("user"):
+    if not _logged_in(request):
         raise HTTPException(401, "Log in first")
 
 
@@ -77,7 +97,7 @@ def require_token(request: Request):
 
 
 def user_or_token(request: Request):
-    if request.session.get("user"):
+    if _logged_in(request):
         return
     require_token(request)
 
@@ -132,7 +152,7 @@ def healthz():
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    if not request.session.get("user"):
+    if not _logged_in(request):
         return RedirectResponse("/login", 303)
     return FileResponse(STATIC / "index.html")
 
@@ -143,11 +163,33 @@ def login_page():
 
 
 @app.post("/login")
-def login(request: Request, password: str = Form(...)):
-    if hmac.compare_digest(password.encode(), ADMIN_PASSWORD.encode()):
+async def login(request: Request, username: str = Form("admin"), password: str = Form(...)):
+    if auth.verify(username, password):
+        request.session.clear()
         request.session["user"] = "admin"
-        return RedirectResponse("/", 303)
+        request.session["pwv"] = auth.version
+        return RedirectResponse("/change-password" if auth.must_change else "/", 303)
+    await asyncio.sleep(1)  # brute-forcers can wait like the rest of us
     return RedirectResponse("/login?bad=1", 303)
+
+
+@app.get("/change-password", response_class=HTMLResponse)
+def change_password_page(request: Request):
+    if not _logged_in(request):
+        return RedirectResponse("/login", 303)
+    return FileResponse(STATIC / "change-password.html")
+
+
+@app.post("/change-password")
+def change_password(request: Request, current: str = Form(...), new: str = Form(...), confirm: str = Form(...)):
+    if not _logged_in(request):
+        return RedirectResponse("/login", 303)
+    err = auth.change(current, new, confirm)
+    if err:
+        from urllib.parse import quote
+        return RedirectResponse(f"/change-password?err={quote(err)}", 303)
+    request.session["pwv"] = auth.version  # keep this session, every other one is now void
+    return RedirectResponse("/?changed=1", 303)
 
 
 @app.post("/logout")
@@ -412,7 +454,7 @@ def remove_note(note_id: int):
 
 @app.get("/sites", response_class=HTMLResponse)
 def sites_page(request: Request):
-    if not request.session.get("user"):
+    if not _logged_in(request):
         return RedirectResponse("/login", 303)
     return FileResponse(STATIC / "sites.html")
 

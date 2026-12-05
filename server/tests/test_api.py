@@ -3,12 +3,12 @@ import os
 import tempfile
 
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
-os.environ["ADMIN_PASSWORD"] = "pw"
 os.environ["API_TOKEN"] = "tok"
 
 from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 
+from tests.conftest import PW  # noqa: E402
 from app.main import app  # noqa: E402
 
 c = TestClient(app)
@@ -16,7 +16,7 @@ H = {"Authorization": "Bearer tok"}
 
 
 def login():
-    r = c.post("/login", data={"password": "pw"}, follow_redirects=False)
+    r = c.post("/login", data={"username": "admin", "password": PW}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/"
 
 

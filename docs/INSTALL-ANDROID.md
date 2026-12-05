@@ -20,7 +20,7 @@ open the repo → **Actions** tab → **Android APK** → newest green run → s
 
 ## 3. Pair it with the web app
 
-1. On your computer, open the web app and log in.
+1. On your computer, open the web app and log in. The very first login is **admin / admin**, and it makes you pick a new password before anything else (the phone can't pair until you do).
 2. Click **📱 Pair phone**. A QR code appears.
 3. On the phone tap **⚙** (top right) → **📷 Scan pairing QR** and point the camera at the screen.
 4. You'll see "Paired with https://…" and then "Connected". Done.

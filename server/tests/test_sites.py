@@ -5,6 +5,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.conftest import PW  # noqa: E402
 from app.main import PHOTOS_DIR, app
 
 H = {"Authorization": "Bearer tok"}
@@ -46,7 +47,7 @@ def test_photo_naming_rename_and_report():
     assert t[0]["sites"][0]["projects"][0]["photo_count"] == 3
 
     # rename the room -> files move and rename
-    c.post("/login", data={"password": "pw"})
+    c.post("/login", data={"username": "admin", "password": PW})
     assert c.patch(f"/api/v1/rooms/{room['id']}", json={"name": "IDF/1"}).status_code == 200
     p = c.get(f"/api/v1/projects/{proj['id']}/photos").json()["photos"]
     assert p[0]["path"].startswith("Acme Corp/HQ/Wi-Fi refresh/IDF-1/Acme Corp - HQ - Wi-Fi refresh - IDF-1 - ")
@@ -75,7 +76,7 @@ def test_scan_with_label_photo_and_project():
         "devices": [{"serial": "LBL-1", "model": "C9300"}]}).json()
     ph = up("label", batch_id=b["batch_id"]).json()
     assert ph["path"] == f"Globex/Plant 2/Switch swap/Scan labels/Globex - Plant 2 - Switch swap - Labels - Batch {b['batch_id']} - 001.jpg"
-    c.post("/login", data={"password": "pw"})
+    c.post("/login", data={"username": "admin", "password": PW})
     rows = c.get(f"/api/items?project_id={proj['id']}").json()["items"]
     assert rows[0]["photos"] == [ph["id"]]
     assert rows[0]["project"] == "Globex / Plant 2 / Switch swap" and rows[0]["room"] == "MDF"
@@ -103,7 +104,7 @@ def test_notes_crud_and_report():
     assert c.patch(f"/api/v1/notes/{nid}", json={"text": "Stapler found", "project_id": proj["id"], "room_id": room["id"]}, headers=H).json()["text"] == "Stapler found"
     assert c.post("/api/v1/notes", json={"text": "  ", "project_id": proj["id"]}, headers=H).status_code == 400
     assert len(c.get(f"/api/v1/projects/{proj['id']}/notes", headers=H).json()["notes"]) == 1
-    c.post("/login", data={"password": "pw"})
+    c.post("/login", data={"username": "admin", "password": PW})
     rep = c.get(f"/projects/{proj['id']}/report").text
     assert "Stapler found" in rep and "Basement" in rep
     assert c.delete(f"/api/v1/notes/{nid}").status_code == 200
