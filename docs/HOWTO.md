@@ -205,6 +205,19 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 
 ---
 
+## 9. Push scans to NetBox and ITFlow (admins)
+
+1. **🛠 Admin portal → 🔗 NetBox & ITFlow**: fill in the NetBox URL + API token and/or the ITFlow URL + API key,
+   pick a default device role / asset type, **Save**, then **Test connections**.
+2. Open a project → **🔗 Push to NetBox / ITFlow**. Pick NetBox or ITFlow; the site/client is pre-selected when
+   the names match.
+3. **Preview** first: it lists what would be created, what's already there (matched by serial) and what gets
+   skipped (no serial, or no model for NetBox). Nothing is written yet.
+4. **Push** creates them. NetBox gets a device per scan (name `MODEL-SERIAL`, MAC in the comments; missing
+   device types can be created for you). ITFlow gets a client asset (serial, model, MAC on the primary interface).
+   Push twice and it just says "already there".
+5. The fake **Sample Co (demo)** client can never be pushed.
+
 ## Cheat sheet
 
 | I want to… | Go to |
@@ -218,6 +231,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Log hours and mileage | Project → ⏱ Time & travel (phone: ✅ Tasks → timer card) |
 | Spot a device that was already scanned somewhere | Phone review screen shows ⚠ "already scanned at…"; web scans table: hover **DUP** |
 | Print labels for scanned gear | Any scans table → tick rows (or none = all shown) → 🏷 Labels → pick label stock → Open PDF, print at 100% |
+| Turn scans into NetBox devices / ITFlow assets | Project → 🔗 Push to NetBox / ITFlow (admins) |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
 | Circle the problem on a photo | Project → Rooms & photos → ✏ mark up (phone: Photos → ✏ switch) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |

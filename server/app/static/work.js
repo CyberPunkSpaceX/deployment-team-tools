@@ -334,6 +334,52 @@ function markupDialog(ph) {
   };
 }
 
+// ---------------------------------------------------------------- push scans to NetBox / ITFlow (admins)
+async function pushDialog() {
+  let d = $('#pushDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'pushDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<h3>🔗 Push scans: ${esc(PROJECT.name)}</h3>
+    <div class="actions"><label class="inline"><input type="radio" name="tgt" value="netbox" checked> NetBox</label>
+      <label class="inline"><input type="radio" name="tgt" value="itflow"> ITFlow</label></div>
+    <div id="pushOpts" class="signform"><p class="muted small">Loading…</p></div>
+    <div id="pushPlan"></div>
+    <div class="actions"><button class="secondary" id="pushPrev">Preview</button><button id="pushGo" disabled>Push</button>
+      <form method="dialog"><button class="secondary">Close</button></form></div>`;
+  d.showModal();
+  const tgt = () => $('input[name=tgt]:checked', d).value;
+  const body = (dry) => (tgt() === 'netbox'
+    ? { project_id: PID, target: 'netbox', netbox_site_id: +$('#nbSite').value, netbox_role_id: +$('#nbRole').value, dry_run: dry }
+    : { project_id: PID, target: 'itflow', itflow_client_id: +$('#itClient').value, itflow_type: $('#itType').value, dry_run: dry });
+  const loadOpts = async () => {
+    $('#pushGo').disabled = true; $('#pushPlan').innerHTML = '';
+    try {
+      const o = await api(`/api/inventory/options?project_id=${PID}&target=${tgt()}`);
+      $('#pushOpts').innerHTML = tgt() === 'netbox'
+        ? `<label>NetBox site <select id="nbSite"><option value="">Pick…</option>${o.sites.map((s) => `<option value="${s.id}" ${s.id === o.site_id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></label>
+           <label>Device role <select id="nbRole"><option value="">Pick…</option>${o.roles.map((r) => `<option value="${r.id}" ${r.id === o.role_id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>`
+        : `<label>ITFlow client <select id="itClient"><option value="">Pick…</option>${o.clients.map((c) => `<option value="${c.id}" ${c.id === o.client_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+           <label>Asset type <select id="itType">${o.types.map((t) => `<option ${t === o.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+    } catch (e) { $('#pushOpts').innerHTML = `<p class="err">${esc(e.message)}</p><p class="small"><a href="/admin#inventory">Set up NetBox / ITFlow →</a></p>`; }
+  };
+  const icon = { create: '＋ will create', created: '✅ created', exists: '↔ already there', skip: '– skipped', failed: '⚠ failed' };
+  const show = (r) => {
+    $('#pushPlan').innerHTML = `<p><b>${Object.entries(r.counts).map(([k, v]) => `${v} ${icon[k] || k}`).join(' · ')}</b></p>
+      <div class="tablewrap"><table class="tpl"><thead><tr><th>Serial</th><th>Model</th><th>Room</th><th>Result</th></tr></thead><tbody>
+      ${r.rows.map((x) => `<tr><td>${esc(x.serial || x.mac)}</td><td>${esc(x.model)}</td><td>${esc(x.room)}</td>
+        <td>${icon[x.action] || x.action}${x.why ? ` <span class="muted small">${esc(x.why)}</span>` : ''}${x.url ? ` <a href="${esc(x.url)}" target="_blank">open</a>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>`;
+    $('#pushGo').disabled = !r.dry_run || !r.counts.create;
+  };
+  $$('input[name=tgt]', d).forEach((r) => { r.onchange = loadOpts; });
+  $('#pushPrev').onclick = async () => { try { show(await post('/api/inventory/push', body(true))); } catch (e) { alert(e.message); } };
+  $('#pushGo').onclick = async () => {
+    if (!confirm(`Create these in ${tgt() === 'netbox' ? 'NetBox' : 'ITFlow'}? (Deleting them later is on you.)`)) return;
+    $('#pushGo').disabled = true;
+    try { show(await post('/api/inventory/push', body(false))); } catch (e) { alert(e.message); }
+  };
+  loadOpts();
+}
+
 // ---------------------------------------------------------------- client sign-off (finger, stylus or mouse)
 function signDialog() {
   let d = $('#signDlg');
@@ -430,9 +476,11 @@ function header() {
     <a class="btn secondary" href="/projects/${PID}/photos.zip">⬇ Photos zip</a>
     <a class="btn secondary" href="/export.xlsx?project_id=${PID}">⬇ Scans Excel</a>
     <button class="secondary" id="signBtn">✍ Client sign-off</button>
+    ${ME.role === 'admin' ? '<button class="secondary" id="pushBtn">🔗 Push to NetBox / ITFlow</button>' : ''}
     <button class="secondary" id="toggleDone">${PROJECT.status === 'done' ? '↺ Reopen' : '✓ Mark done'}</button>`
     : `<a class="btn secondary" href="/export.xlsx?site_id=${SID}">⬇ Site scans Excel</a>`;
   if ($('#signBtn')) $('#signBtn').onclick = signDialog;
+  if ($('#pushBtn')) $('#pushBtn').onclick = pushDialog;
   if (PROJECT) api(`/api/v1/projects/${PID}/signoffs`).then(({ signoffs }) => {
     const s = signoffs[0];
     if (s) $('#sub').innerHTML += ` · <span class="signed" title="${esc(s.comment)}">✍ Signed off by ${esc(s.name)} on ${esc(s.signed_at.slice(0, 10))}</span>`;

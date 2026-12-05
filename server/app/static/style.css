@@ -121,3 +121,5 @@ table.tpl { width:100%; min-width:0; } table.tpl td:not(.nowrap) { white-space:n
 .swatch.on { outline:3px solid var(--acc); } .mkwrap { max-height:70vh; overflow:auto; }
 #mkCv { max-width:100%; max-height:68vh; touch-action:none; cursor:crosshair; display:block; margin:auto; }
 #lblDlg { max-width:520px; } #lblDlg .signform label { display:grid; gap:4px; } #lblDlg .signform label.inline { display:flex; }
+#pushDlg { width:900px; max-width:96vw; } #pushDlg .tablewrap { max-height:50vh; overflow:auto; } .err { color:#f87171; }
+.card.wide h4 { margin:14px 0 4px; } .card.wide > label:not(.inline) { display:grid; gap:4px; margin:6px 0; }
