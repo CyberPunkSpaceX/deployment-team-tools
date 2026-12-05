@@ -59,10 +59,25 @@ CREATE TABLE IF NOT EXISTS tasks (
     photo_id INTEGER REFERENCES photos(id) ON DELETE SET NULL,            -- proof it happened
     source TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, done);
+CREATE TABLE IF NOT EXISTS task_templates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    items TEXT NOT NULL DEFAULT '',                                          -- one task per line
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id);
 CREATE INDEX IF NOT EXISTS idx_photos_project ON photos(project_id, room_id, phase);
 CREATE INDEX IF NOT EXISTS idx_photos_batch ON photos(batch_id);
 """
+
+DEFAULT_TEMPLATES = [
+    ("AP install", "Before photos of each AP location\nMount AP and bracket\nRun and terminate cable, label both ends\n"
+                   "Patch to switch port and record port\nScan AP serial/MAC labels\nConfirm AP online and on the right SSIDs\n"
+                   "Ceiling tiles back, area cleaned\nAfter photos"),
+    ("Switch swap", "Before photos of rack (front and back)\nBack up old switch config\nPhotograph and label every patch cable\n"
+                    "Scan new switch serial/MAC\nRack new switch, move cables port-for-port\nLoad config, verify uplinks and VLANs\n"
+                    "Test a sample of ports per VLAN\nCable management tidy-up\nAfter photos\nOld switch bagged and tagged"),
+    ("Site survey", "Photos of every IDF/MDF\nNote rack space and power available\nCheck existing cabling and labels\n"
+                    "Note ceiling type and access\nList client requests and quirks"),
+]
 
 PHASES = {"before": "Before", "after": "After", "during": "During", "label": "Labels"}
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
@@ -80,7 +95,12 @@ class Sites:
         self.db = db
         self.root = photos_dir
         self.root.mkdir(parents=True, exist_ok=True)
+        fresh_templates = not self.c.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'task_templates'").fetchone()
         self.c.executescript(SCHEMA)
+        if fresh_templates:   # starter templates once; deleting them later sticks
+            for name, items in DEFAULT_TEMPLATES:
+                self.save_template(None, name, items)
         cols = {r["name"] for r in self.c.execute("PRAGMA table_info(batches)")}
         if "project_id" not in cols:
             self.c.execute("ALTER TABLE batches ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
@@ -406,3 +426,58 @@ class Sites:
     def delete_task(self, task_id: int) -> None:
         with self.db.lock, self.c:
             self.c.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+
+    # ------------------------------------------------------------ task templates
+    @staticmethod
+    def _lines(items: str) -> list[str]:
+        return [x.strip(" \t-*•☐") for x in (items or "").splitlines() if x.strip(" \t-*•☐")]
+
+    def templates(self) -> list[dict]:
+        out = [dict(r) for r in self.c.execute("SELECT * FROM task_templates ORDER BY name")]
+        for t in out:
+            t["tasks"] = self._lines(t["items"])
+        return out
+
+    def save_template(self, tid: int | None, name: str, items: str) -> dict:
+        name = (name or "").strip()
+        lines = self._lines(items)
+        if not name:
+            raise ValueError("Give the template a name")
+        if not lines:
+            raise ValueError("Add at least one task (one per line)")
+        if len(lines) > 200:
+            raise ValueError("200 tasks max per template. That's a project, not a checklist.")
+        ts = now()
+        try:
+            with self.db.lock, self.c:
+                if tid:
+                    cur = self.c.execute("UPDATE task_templates SET name = ?, items = ?, updated_at = ? WHERE id = ?",
+                                         (name, "\n".join(lines), ts, tid))
+                    if not cur.rowcount:
+                        raise KeyError("template")
+                else:
+                    tid = self.c.execute("INSERT INTO task_templates(name, items, created_at, updated_at) VALUES (?,?,?,?)",
+                                         (name, "\n".join(lines), ts, ts)).lastrowid
+        except sqlite3.IntegrityError as e:
+            raise ValueError(f"A template called {name!r} already exists") from e
+        t = self._one("SELECT * FROM task_templates WHERE id = ?", tid)
+        t["tasks"] = self._lines(t["items"])
+        return t
+
+    def delete_template(self, tid: int) -> None:
+        with self.db.lock, self.c:
+            self.c.execute("DELETE FROM task_templates WHERE id = ?", (tid,))
+
+    def apply_template(self, tid: int, project_id: int, room_id: int | None, who: str) -> dict:
+        t = self._one("SELECT * FROM task_templates WHERE id = ?", tid)
+        if not t:
+            raise KeyError("template")
+        have = {(x["title"].lower(), x["room_id"]) for x in self.tasks(project_id)}
+        added = skipped = 0
+        for title in self._lines(t["items"]):
+            if (title.lower(), room_id or None) in have:
+                skipped += 1
+                continue
+            self.add_task(project_id, {"title": title, "room_id": room_id}, who)
+            added += 1
+        return {"added": added, "skipped": skipped, "template": t["name"]}

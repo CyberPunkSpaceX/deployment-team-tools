@@ -97,8 +97,9 @@ async function upload(cellEl, files) {
 // ---------------------------------------------------------------- tasks + project notes (the landing tab)
 const today = () => new Date().toISOString().slice(0, 10);
 async function tasksPane() {
-  const [{ tasks }, { notes }, { photos }] = await Promise.all([
-    api(`/api/v1/projects/${PID}/tasks`), api(`/api/v1/projects/${PID}/notes`), api(`/api/v1/projects/${PID}/photos`)]);
+  const [{ tasks }, { notes }, { photos }, { templates }] = await Promise.all([
+    api(`/api/v1/projects/${PID}/tasks`), api(`/api/v1/projects/${PID}/notes`), api(`/api/v1/projects/${PID}/photos`),
+    api('/api/v1/templates')]);
   const ph = Object.fromEntries(photos.map((p) => [p.id, p]));
   const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
   const roomOpts = (sel) => `<option value="">No room</option>${SITE.rooms.map((r) => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
@@ -125,6 +126,10 @@ async function tasksPane() {
         <input name="due_date" type="date" title="Due date (optional)">
         <button>＋ Add</button>
       </form>
+      ${templates.length ? `<div class="tplbar ${tasks.length ? '' : 'big'}">📋 ${tasks.length ? 'Add tasks from a template' : 'Start from a checklist template'}:
+        <select id="tplPick">${templates.map((t) => `<option value="${t.id}">${esc(t.name)} (${t.tasks.length})</option>`).join('')}</select>
+        <select id="tplRoom">${roomOpts(null).replace('No room', 'Whole project')}</select>
+        <button class="secondary small" id="tplApply">Add</button></div>` : ''}
       <datalist id="people">${[...new Set(tasks.map((t) => t.assignee).filter(Boolean))].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
       <h3>To do (${open.length})</h3>${open.map(row).join('') || '<p class="muted small">Nothing open. Suspicious, but congrats.</p>'}
       ${done.length ? `<h3>Done (${done.length})</h3>${done.map(row).join('')}` : ''}
@@ -170,6 +175,13 @@ async function tasksPane() {
       };
     };
   });
+  if ($('#tplApply')) $('#tplApply').onclick = async () => {
+    try {
+      const r = await post(`/api/v1/projects/${PID}/apply-template`, { template_id: +$('#tplPick').value, room_id: $('#tplRoom').value ? +$('#tplRoom').value : null });
+      if (r.skipped) alert(`Added ${r.added} task(s); ${r.skipped} were already on the list.`);
+      refresh();
+    } catch (err) { alert(err.message); }
+  };
   $('#saveQuick').onclick = async () => {
     const text = $('#quickNote').value.trim(); if (!text) return;
     try { await post('/api/v1/notes', { text, project_id: PID, room_id: null, source: 'web' }); show(); } catch (err) { alert(err.message); }

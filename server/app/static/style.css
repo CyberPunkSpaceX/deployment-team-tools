@@ -99,3 +99,6 @@ td.nowrap { white-space:nowrap; } td.nowrap button { margin-left:6px; }
 .taskedit textarea, #quickNote { width:100%; font:inherit; color:var(--text); background:#0f1522; border:1px solid var(--line); border-radius:6px; padding:6px; }
 .pinned { background:var(--panel); border-radius:8px; padding:10px 12px; align-self:start; border-top:3px solid var(--acc); }
 .pinned h3 { margin-top:0; }
+.tplbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 8px; font-size:13px; color:var(--muted, #9ca3af); }
+.tplbar.big { padding:10px 12px; border:1px dashed var(--acc); border-radius:8px; color:var(--text); font-size:14px; }
+table.tpl { width:100%; min-width:0; } table.tpl td:not(.nowrap) { white-space:normal; } table.tpl td:first-child { white-space:nowrap; } #tplName { width:100%; margin-bottom:6px; }
