@@ -1,4 +1,4 @@
-"""Multi Barcode Scanner web app.
+"""Deployment Team Tools web app (tool #1: barcode scans).
 
 The phone posts scans to /api/v1/scans with a bearer token. Humans log in with a
 password, review/edit rows, and export everything to Excel.
@@ -50,7 +50,7 @@ API_TOKEN = _secret("API_TOKEN", generate=True)
 SESSION_SECRET = _secret("SESSION_SECRET", generate=True)
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 
-app = FastAPI(title="Multi Barcode Scanner", version=VERSION, docs_url="/api/docs", redoc_url=None)
+app = FastAPI(title="Deployment Team Tools", version=VERSION, docs_url="/api/docs", redoc_url=None)
 app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax",
                    https_only=os.environ.get("COOKIE_SECURE", "0") == "1", max_age=60 * 60 * 24 * 30)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -150,7 +150,7 @@ def logout(request: Request):
 # ---------------------------------------------------------------- phone API
 @app.get("/api/v1/ping", dependencies=[Depends(require_token)])
 def ping():
-    return {"ok": True, "app": "multi-barcode-scanner", "version": VERSION}
+    return {"ok": True, "app": "deployment-team-tools", "version": VERSION}
 
 
 @app.post("/api/v1/scans", dependencies=[Depends(require_token)])

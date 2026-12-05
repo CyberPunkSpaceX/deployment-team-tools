@@ -1,0 +1,41 @@
+# Docker Swarm stack for the Deployment Team Tools web app.
+# Deploy:  docker stack deploy -c deployment-team-tools-stack.yml --with-registry-auth dtt
+#
+# - SQLite lives on a LOCAL volume, so the service is pinned to one node.
+# - Admin password comes from a Docker secret:  printf '%s' 'yourpassword' | docker secret create dtt_admin_password -
+# - The phone API token is generated on first start and shown as a pairing QR in the web UI.
+version: "3.8"
+
+services:
+  web:
+    image: ghcr.io/cyberpunkspacex/deployment-team-tools:latest
+    environment:
+      ADMIN_PASSWORD_FILE: /run/secrets/dtt_admin_password
+      PUBLIC_URL: https://tools.cyberpunkx.ca
+      COOKIE_SECURE: "1"
+    secrets:
+      - dtt_admin_password
+    volumes:
+      - dtt_data:/data
+    ports:
+      - target: 8000
+        published: 8089
+        protocol: tcp
+        mode: ingress
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - node.hostname == CP-DOCKER-SWARM-01
+      restart_policy:
+        condition: any
+      update_config:
+        order: stop-first
+
+volumes:
+  dtt_data:
+    driver: local
+
+secrets:
+  dtt_admin_password:
+    external: true
