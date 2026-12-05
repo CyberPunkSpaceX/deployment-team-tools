@@ -79,8 +79,18 @@ fun OutboxScreen(vm: AppViewModel) {
         Text("Outbox (${batches.size + pics.size + notes.size})", style = MaterialTheme.typography.titleLarge)
         Text("Stuff that hasn't reached the server yet. It survives app restarts. Unlike some of us.",
             style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { vm.sync(announce = true); tick++ }, enabled = batches.size + pics.size + notes.size > 0 && !vm.busy,
-            modifier = Modifier.fillMaxWidth()) { Text("Upload all now") }
+        val waiting = batches.size + pics.size + notes.size
+        if (waiting == 0) {
+            Card(Modifier.fillMaxWidth()) {
+                Text(
+                    if (vm.settings.configured) "✓ All caught up: nothing is waiting. Photos, notes and scans upload by themselves the moment you save them; anything that couldn't (no signal, server down) shows up here."
+                    else "Not paired yet: anything you save will wait here until you pair in ⚙ Settings.",
+                    Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        Button(onClick = { vm.sync(announce = true); tick++ }, enabled = !vm.busy && (waiting > 0 || vm.settings.configured),
+            modifier = Modifier.fillMaxWidth()) { Text(if (waiting > 0) "Upload all now ($waiting)" else "Check again") }
         batches.forEach { b ->
             OutboxRow("📦 ${b.optJSONArray("devices")?.length() ?: 0} scanned device(s) · ${b.optString("location").ifBlank { "no location" }}",
                 fmt.format(java.util.Date(b.optLong("created")))) { vm.deleteOutbox(b.optString("local_id")); tick++ }
@@ -94,6 +104,11 @@ fun OutboxScreen(vm: AppViewModel) {
             OutboxRow("📝 " + n.optString("text").take(60), fmt.format(java.util.Date(n.optLong("created")))) {
                 vm.deleteNoteOutbox(n.optString("local_id")); tick++
             }
+        }
+        if (vm.recentUploads.isNotEmpty()) {
+            HorizontalDivider()
+            Text("Recently uploaded ✓", style = MaterialTheme.typography.titleMedium)
+            vm.recentUploads.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }
