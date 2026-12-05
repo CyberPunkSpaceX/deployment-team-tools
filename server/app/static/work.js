@@ -16,12 +16,14 @@ function tabs(list, active) {
 }
 
 async function show() {
-  const tab = location.hash.slice(1) || (PROJECT ? 'photos' : 'projects');
+  const tab = location.hash.slice(1) || (PROJECT ? 'tasks' : 'projects');
   if (PROJECT) {
-    tabs([['photos', '📷 Rooms & photos'], ['scans', '▥ Scans'], ['notes', '📝 Notes']], tab);
+    const n = PROJECT.open_tasks || 0;
+    tabs([['tasks', `✅ Tasks & notes${n ? ` (${n} open)` : ''}`], ['photos', '📷 Rooms & photos'], ['scans', '▥ Scans'], ['notes', '📝 All notes']], tab);
     if (tab === 'scans') return scansTable($('#pane'), { project_id: PID });
     if (tab === 'notes') return notesPane(PID);
-    return photosPane();
+    if (tab === 'photos') return photosPane();
+    return tasksPane();
   }
   tabs([['projects', '📁 Projects'], ['scans', '▥ All scans at this site'], ['notes', '📝 All notes']], tab);
   if (tab === 'scans') return scansTable($('#pane'), { site_id: SID });
@@ -32,7 +34,7 @@ async function show() {
     return;
   }
   $('#pane').innerHTML = `<div class="cards">${ov.projects.map((p) => `<a class="card" href="/work?project=${p.id}"><div class="ico">📁</div><b>${esc(p.name)}</b>
-    <span class="muted small">${p.photo_count} photo(s)${p.status === 'done' ? ' · ✓ done' : ''}</span></a>`).join('') || '<p class="muted">No projects yet.</p>'}</div>`;
+    <span class="muted small">${p.photo_count} photo(s)${p.open_tasks ? ` · ${p.open_tasks} task(s) open` : ''}${p.status === 'done' ? ' · ✓ done' : ''}</span></a>`).join('') || '<p class="muted">No projects yet.</p>'}</div>`;
 }
 
 const roomName = (id) => SITE.rooms.find((r) => r.id === id)?.name || 'General';
@@ -92,6 +94,88 @@ async function upload(cellEl, files) {
   }
   photosPane();
 }
+// ---------------------------------------------------------------- tasks + project notes (the landing tab)
+const today = () => new Date().toISOString().slice(0, 10);
+async function tasksPane() {
+  const [{ tasks }, { notes }, { photos }] = await Promise.all([
+    api(`/api/v1/projects/${PID}/tasks`), api(`/api/v1/projects/${PID}/notes`), api(`/api/v1/projects/${PID}/photos`)]);
+  const ph = Object.fromEntries(photos.map((p) => [p.id, p]));
+  const open = tasks.filter((t) => !t.done), done = tasks.filter((t) => t.done);
+  const roomOpts = (sel) => `<option value="">No room</option>${SITE.rooms.map((r) => `<option value="${r.id}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
+  const photoOpts = (t) => `<option value="">No proof photo</option>${photos.filter((p) => p.phase !== 'label').map((p) =>
+    `<option value="${p.id}" ${p.id === t.photo_id ? 'selected' : ''}>${esc(p.filename)}</option>`).join('')}`;
+  const row = (t) => {
+    const late = !t.done && t.due_date && t.due_date < today();
+    const meta = [t.room_id ? '📍 ' + esc(roomName(t.room_id)) : '', t.assignee ? '👤 ' + esc(t.assignee) : '',
+      t.due_date && !t.done ? `<span class="${late ? 'late' : ''}">📅 ${esc(t.due_date)}${late ? ' (late)' : ''}</span>` : '',
+      t.done ? `✓ ${esc(t.done_at.slice(0, 10))} by ${esc(t.done_by)}` : ''].filter(Boolean).join(' · ');
+    const proof = t.photo_id && ph[t.photo_id] ? `<a href="/photos/${t.photo_id}" target="_blank"><img class="proof" src="/photos/${t.photo_id}/thumb" title="Proof photo"></a>` : '';
+    return `<div class="task ${t.done ? 'done' : ''}" data-id="${t.id}">
+      <input type="checkbox" class="tick" ${t.done ? 'checked' : ''} title="${t.done ? 'Reopen' : 'Mark done'}">
+      <div class="tbody"><div class="ttitle">${esc(t.title)}</div>${t.details ? `<div class="tdet">${esc(t.details)}</div>` : ''}
+        <div class="small muted">${meta} <a class="tedit">edit</a> <a class="del tdel">delete</a></div></div>${proof}</div>`;
+  };
+  const pinned = notes.filter((n) => !n.room_id).slice(0, 3);
+  $('#pane').innerHTML = `<div class="split">
+    <div>
+      <form id="newTask" class="taskform">
+        <input name="title" placeholder="New task, e.g. Mount AP in Room 101" required maxlength="300">
+        <select name="room_id">${roomOpts(null)}</select>
+        <input name="assignee" placeholder="Who" maxlength="100" list="people">
+        <input name="due_date" type="date" title="Due date (optional)">
+        <button>＋ Add</button>
+      </form>
+      <datalist id="people">${[...new Set(tasks.map((t) => t.assignee).filter(Boolean))].map((a) => `<option value="${esc(a)}">`).join('')}</datalist>
+      <h3>To do (${open.length})</h3>${open.map(row).join('') || '<p class="muted small">Nothing open. Suspicious, but congrats.</p>'}
+      ${done.length ? `<h3>Done (${done.length})</h3>${done.map(row).join('')}` : ''}
+      <p class="muted small">Done and open tasks both show in the 📄 Client report. Tip: on the phone, "Done with photo" attaches proof.</p>
+    </div>
+    <aside class="pinned"><h3>📝 Project notes</h3>
+      <textarea id="quickNote" rows="3" placeholder="Quick note for the whole project…"></textarea>
+      <button class="secondary small" id="saveQuick">Save note</button>
+      ${pinned.map((n) => `<div class="note"><div class="small muted">${esc(n.updated_at.slice(0, 16).replace('T', ' '))} · ${esc(n.source)}</div><div class="notetext">${esc(n.text)}</div></div>`).join('')
+        || '<p class="muted small">No project notes yet.</p>'}
+      <a href="#notes" class="small">All notes (${notes.length}), incl. room notes →</a>
+    </aside></div>`;
+  const refresh = async () => { TREE = (await api('/api/v1/tree')).clients; find(); show(); };
+  $('#newTask').onsubmit = async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    try {
+      await post('/api/v1/tasks', { project_id: PID, title: f.get('title'), room_id: f.get('room_id') ? +f.get('room_id') : null,
+        assignee: f.get('assignee'), due_date: f.get('due_date') });
+      refresh();
+    } catch (err) { alert(err.message); }
+  };
+  $$('.task').forEach((el) => {
+    const id = +el.dataset.id, t = tasks.find((x) => x.id === id);
+    $('.tick', el).onchange = async (e) => { await patch(`/api/v1/tasks/${id}`, { done: e.target.checked }); refresh(); };
+    $('.tdel', el).onclick = async () => { if (confirm(`Delete task "${t.title}"?`)) { await api(`/api/v1/tasks/${id}`, { method: 'DELETE' }); refresh(); } };
+    $('.tedit', el).onclick = () => {
+      $('.tbody', el).innerHTML = `<form class="taskedit">
+        <input name="title" value="${esc(t.title)}" required maxlength="300">
+        <textarea name="details" rows="2" placeholder="Details">${esc(t.details)}</textarea>
+        <div class="row"><select name="room_id">${roomOpts(t.room_id)}</select>
+        <input name="assignee" value="${esc(t.assignee)}" placeholder="Who" list="people">
+        <input name="due_date" type="date" value="${esc(t.due_date)}">
+        <select name="photo_id">${photoOpts(t)}</select></div>
+        <button>Save</button> <button type="button" class="secondary cancel">Cancel</button></form>`;
+      $('.cancel', el).onclick = () => show();
+      $('form', el).onsubmit = async (e) => {
+        e.preventDefault(); const f = new FormData(e.target);
+        try {
+          await patch(`/api/v1/tasks/${id}`, { title: f.get('title'), details: f.get('details'), assignee: f.get('assignee'),
+            due_date: f.get('due_date'), room_id: f.get('room_id') ? +f.get('room_id') : null, photo_id: f.get('photo_id') ? +f.get('photo_id') : null });
+          refresh();
+        } catch (err) { alert(err.message); }
+      };
+    };
+  });
+  $('#saveQuick').onclick = async () => {
+    const text = $('#quickNote').value.trim(); if (!text) return;
+    try { await post('/api/v1/notes', { text, project_id: PID, room_id: null, source: 'web' }); show(); } catch (err) { alert(err.message); }
+  };
+}
+
 $('#fileInput').addEventListener('change', (e) => { if (uploadTarget) upload(uploadTarget, e.target.files); e.target.value = ''; });
 
 let editingNote = null;

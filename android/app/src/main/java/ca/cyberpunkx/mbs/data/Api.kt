@@ -104,7 +104,7 @@ object Api {
     }
 
     /** Returns the server's file name, e.g. "Acme - HQ - Refresh - IDF 1 - Before - 003.jpg". */
-    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long, note: String = ""): String =
+    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long, note: String = "", taskId: Long = 0): String =
         withContext(Dispatchers.IO) {
             val body = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("file", file.name, file.asRequestBody("image/jpeg".toMediaType()))
@@ -116,6 +116,7 @@ object Api {
                     if (roomId > 0) addFormDataPart("room_id", roomId.toString())
                     if (batchId > 0) addFormDataPart("batch_id", batchId.toString())
                     if (note.isNotBlank()) addFormDataPart("note", note.trim())
+                    if (taskId > 0) addFormDataPart("task_id", taskId.toString())
                 }.build()
             call(authed(s, "/api/v1/photos").post(body).build()) { JSONObject(it).optString("filename") }
         }
@@ -134,6 +135,24 @@ object Api {
             val a = JSONObject(body).getJSONArray("notes")
             (0 until a.length()).map { a.getJSONObject(it) }
         }
+    }
+
+    suspend fun tasks(s: Settings, projectId: Long): List<JSONObject> = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/projects/$projectId/tasks").build()) { body ->
+            val a = JSONObject(body).getJSONArray("tasks")
+            (0 until a.length()).map { a.getJSONObject(it) }
+        }
+    }
+
+    suspend fun addTask(s: Settings, projectId: Long, roomId: Long, title: String): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("project_id", projectId).put("title", title)
+        if (roomId > 0) o.put("room_id", roomId)
+        call(authed(s, "/api/v1/tasks").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+    }
+
+    suspend fun setTaskDone(s: Settings, taskId: Long, done: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("done", done)
+        call(authed(s, "/api/v1/tasks/$taskId").patch(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
     /** Create (id = 0) or update a note. */

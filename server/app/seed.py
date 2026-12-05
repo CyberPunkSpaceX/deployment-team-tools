@@ -115,6 +115,14 @@ def load_sample(db, sites, user_id: int) -> dict:
     # Notes
     sites.save_note(None, p1["id"], rooms["IDF 2"]["id"], "Old APs had firmware from the Bronze Age. Replaced all four; ceiling tiles back in place.", "Sample phone")
     sites.save_note(None, p1["id"], None, "Client asked for a quote to cover the parking lot next quarter.", "Sample phone")
+    for title, room, extra in [
+        ("Mount 4 new APs", rooms["IDF 2"], {"done": True, "assignee": "Sample tech"}),
+        ("Update AP firmware and test roaming", rooms["IDF 2"], {"done": True}),
+        ("Survey parking lot for outdoor AP", None, {"assignee": "Sample tech", "due_date": "2027-01-15",
+                                                     "details": "Client wants a quote next quarter. Bring the ladder that isn't cursed."}),
+    ]:
+        sites.add_task(p1["id"], {"title": title, "room_id": room["id"] if room else None, **extra}, "Sample phone")
+    sites.add_task(p2["id"], {"title": "Label every patch cable", "room_id": rooms["Server Room"]["id"]}, "Sample phone")
     sites.save_note(None, p2["id"], rooms["Server Room"]["id"], "Patch panel relabelled. Two dead ports on the old switch; it has been laid to rest.", "Sample phone")
     sites.rename("project", p2["id"], p2["name"], status="done")
     return {"client_id": client["id"], "created": True}

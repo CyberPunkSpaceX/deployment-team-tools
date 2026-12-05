@@ -107,6 +107,7 @@ fun App(vm: AppViewModel) {
                         Screen.CAMERA -> "Scan barcodes"
                         Screen.REVIEW -> "Review (${vm.devices.size})"
                         Screen.PHOTOS -> "Site photos"
+                        Screen.TASKS -> "Tasks"
                         Screen.NOTES -> "Notes"
                         Screen.SETTINGS -> "Settings"
                         Screen.OUTBOX -> "Outbox"
@@ -133,6 +134,8 @@ fun App(vm: AppViewModel) {
                 }, icon = { Text("▥") }, label = { Text("Scan") })
                 NavigationBarItem(selected = tab == Screen.PHOTOS, onClick = { vm.screen = Screen.PHOTOS },
                     icon = { Text("📷") }, label = { Text("Photos") })
+                NavigationBarItem(selected = tab == Screen.TASKS, onClick = { vm.screen = Screen.TASKS },
+                    icon = { Text("✅") }, label = { Text("Tasks") })
                 NavigationBarItem(selected = tab == Screen.NOTES, onClick = { vm.screen = Screen.NOTES },
                     icon = { Text("📝") }, label = { Text("Notes") })
                 NavigationBarItem(selected = tab == Screen.OUTBOX, onClick = { vm.screen = Screen.OUTBOX }, icon = {
@@ -148,6 +151,7 @@ fun App(vm: AppViewModel) {
                 Screen.PAIR -> CameraScreen(vm, pairing = true)
                 Screen.REVIEW -> ReviewScreen(vm)
                 Screen.PHOTOS -> PhotosScreen(vm)
+                Screen.TASKS -> TasksScreen(vm)
                 Screen.NOTES -> NotesScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.OUTBOX -> OutboxScreen(vm)

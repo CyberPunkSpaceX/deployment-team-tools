@@ -28,10 +28,46 @@ def _notes(notes: list[dict]) -> str:
     return f'<h3>Notes</h3><ul class="notes">{lis}</ul>'
 
 
+def _tasks(tasks: list[dict], rooms: dict, photos: dict, src) -> str:
+    """Checklist for the client: what got done (with proof), what's still to do."""
+    if not tasks:
+        return ""
+
+    def row(t: dict) -> str:
+        bits = [escape(rooms.get(t["room_id"], "")) if t["room_id"] else ""]
+        if t["done"]:
+            bits.append(f"done {escape(t['done_at'][:10])}")
+        else:
+            if t["due_date"]:
+                bits.append(f"due {escape(t['due_date'])}")
+            if t["assignee"]:
+                bits.append(escape(t["assignee"]))
+        meta = " · ".join(b for b in bits if b)
+        det = f'<div class="tdet">{escape(t["details"])}</div>' if t["details"] else ""
+        ph = photos.get(t["photo_id"])
+        proof = (f'<a href="{src(ph)}" target="_blank"><img class="proof" src="{src(ph)}" alt="proof"></a>'
+                 if ph and src(ph) else "")
+        mark = "✅" if t["done"] else "⬜"
+        return (f'<li class="{"done" if t["done"] else "open"}"><span class="mk">{mark}</span><div class="tb">'
+                f'<b>{escape(t["title"])}</b>{f" <span class=tmeta>{meta}</span>" if meta else ""}{det}</div>{proof}</li>')
+
+    done = [t for t in tasks if t["done"]]
+    open_ = [t for t in tasks if not t["done"]]
+    out = ['<section class="tasks"><h2>Work checklist</h2>',
+           f'<p class="tsum">{len(done)} of {len(tasks)} done</p>']
+    if done:
+        out.append(f'<h3>Completed ({len(done)})</h3><ul class="tl">{"".join(row(t) for t in done)}</ul>')
+    if open_:
+        out.append(f'<h3>Still to do ({len(open_)})</h3><ul class="tl">{"".join(row(t) for t in open_)}</ul>')
+    out.append("</section>")
+    return "".join(out)
+
+
 def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None,
-                  img_src=_web_src) -> str:
+                  img_src=_web_src, tasks: list[dict] | None = None) -> str:
     """img_src(photo) -> URL; the SharePoint copy passes data: URIs so the file stands alone."""
     notes = notes or []
+    checklist = _tasks(tasks or [], {r["id"]: r["name"] for r in rooms}, {p["id"]: p for p in photos}, img_src)
     by_room: dict = {}
     for p in photos:
         if p["phase"] == "label":
@@ -67,7 +103,7 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
   {_notes([n for n in notes if n["room_id"] == rid])}
   {dev_html}
 </section>""")
-    body = "".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>"
+    body = checklist + ("".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(ctx['client'])} - {escape(ctx['site'])} - {escape(ctx['project'])}</title>
@@ -88,6 +124,13 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
  table {{ border-collapse: collapse; font-size: 12px; }} td, th {{ border: 1px solid #e5e7eb; padding: 3px 8px; text-align: left; font-family: ui-monospace, monospace; }}
  ul.notes {{ margin: 4px 0; padding-left: 18px; white-space: pre-wrap; }}
  .noprint a {{ color: #22d3ee; }}
+ .tsum {{ margin: 0 0 6px; color: #374151; font-weight: 600; }}
+ ul.tl {{ list-style: none; margin: 4px 0 10px; padding: 0; }}
+ ul.tl li {{ display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed #e5e7eb; break-inside: avoid; }}
+ ul.tl .mk {{ font-size: 16px; line-height: 1.2; }} ul.tl .tb {{ flex: 1; }}
+ ul.tl li.done b {{ color: #065f46; }} ul.tl li.open b {{ color: #92400e; }}
+ .tmeta {{ color: #6b7280; font-size: 12px; margin-left: 6px; }} .tdet {{ color: #374151; font-size: 13px; white-space: pre-wrap; }}
+ img.proof {{ width: 96px; aspect-ratio: 4/3; object-fit: cover; border-radius: 4px; border: 1px solid #e5e7eb; }}
  @media print {{ .noprint {{ display: none; }} header {{ background: #fff; color: #111; padding: 0 0 12px; }} main {{ padding: 0; }} }}
 </style></head><body>
 <header>

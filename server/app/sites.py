@@ -49,6 +49,16 @@ CREATE TABLE IF NOT EXISTS notes (
     room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
     text TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+    title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '',
+    assignee TEXT NOT NULL DEFAULT '', due_date TEXT NOT NULL DEFAULT '',   -- YYYY-MM-DD or ''
+    done INTEGER NOT NULL DEFAULT 0, done_at TEXT NOT NULL DEFAULT '', done_by TEXT NOT NULL DEFAULT '',
+    photo_id INTEGER REFERENCES photos(id) ON DELETE SET NULL,            -- proof it happened
+    source TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(project_id, done);
 CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id);
 CREATE INDEX IF NOT EXISTS idx_photos_project ON photos(project_id, room_id, phase);
 CREATE INDEX IF NOT EXISTS idx_photos_batch ON photos(batch_id);
@@ -90,7 +100,8 @@ class Sites:
         clients = [dict(r) for r in self.c.execute("SELECT * FROM clients ORDER BY name")]
         sites = [dict(r) for r in self.c.execute("SELECT * FROM sites ORDER BY name")]
         projects = [dict(r) for r in self.c.execute(
-            "SELECT p.*, (SELECT COUNT(*) FROM photos ph WHERE ph.project_id = p.id) AS photo_count"
+            "SELECT p.*, (SELECT COUNT(*) FROM photos ph WHERE ph.project_id = p.id) AS photo_count,"
+            " (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.done = 0) AS open_tasks"
             " FROM projects p ORDER BY p.created_at DESC")]
         rooms = [dict(r) for r in self.c.execute("SELECT * FROM rooms ORDER BY name")]
         for s in sites:
@@ -319,3 +330,79 @@ class Sites:
     def delete_note(self, note_id: int) -> None:
         with self.db.lock, self.c:
             self.c.execute("DELETE FROM notes WHERE id = ?", (note_id,))
+
+    # ------------------------------------------------------------ tasks
+    TASK_FIELDS = ("title", "details", "assignee", "due_date", "room_id", "done", "photo_id")
+
+    def tasks(self, project_id: int) -> list[dict]:
+        """Open first (soonest due first, undated last), then done (most recent first)."""
+        rows = [dict(r) for r in self.c.execute("SELECT * FROM tasks WHERE project_id = ?", (project_id,))]
+        open_ = sorted((t for t in rows if not t["done"]), key=lambda t: (t["due_date"] or "9999", t["id"]))
+        done = sorted((t for t in rows if t["done"]), key=lambda t: (t["done_at"], t["id"]), reverse=True)
+        return open_ + done
+
+    def task(self, task_id: int) -> dict | None:
+        return self._one("SELECT * FROM tasks WHERE id = ?", task_id)
+
+    def _check_task(self, project_id: int, f: dict) -> None:
+        ctx = self.project_ctx(project_id)
+        if not ctx:
+            raise ValueError("Unknown project")
+        if f.get("room_id"):
+            room = self._one("SELECT site_id FROM rooms WHERE id = ?", f["room_id"])
+            if not room or room["site_id"] != ctx["site_id"]:
+                raise ValueError("Room doesn't belong to that project's site")
+        if f.get("photo_id"):
+            ph = self._one("SELECT project_id FROM photos WHERE id = ?", f["photo_id"])
+            if not ph or ph["project_id"] != project_id:
+                raise ValueError("That photo isn't from this project")
+        d = f.get("due_date")
+        if d and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+            raise ValueError("Due date must look like 2026-12-31")
+        if "title" in f and not (f["title"] or "").strip():
+            raise ValueError("A task needs a title")
+
+    def add_task(self, project_id: int, f: dict, who: str) -> dict:
+        f = {k: v for k, v in f.items() if k in self.TASK_FIELDS}
+        f["title"] = (f.get("title") or "").strip()
+        self._check_task(project_id, f)
+        ts = now()
+        done = 1 if f.get("done") else 0
+        with self.db.lock, self.c:
+            cur = self.c.execute(
+                "INSERT INTO tasks(project_id, room_id, title, details, assignee, due_date, done, done_at, done_by,"
+                " photo_id, source, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (project_id, f.get("room_id") or None, f["title"], (f.get("details") or "").strip(),
+                 (f.get("assignee") or "").strip(), f.get("due_date") or "", done, ts if done else "",
+                 who if done else "", f.get("photo_id") or None, who, ts, ts))
+        return self.task(cur.lastrowid)
+
+    def update_task(self, task_id: int, f: dict, who: str) -> dict:
+        t = self.task(task_id)
+        if not t:
+            raise KeyError("task")
+        f = {k: v for k, v in f.items() if k in self.TASK_FIELDS}
+        for k in ("title", "details", "assignee"):
+            if k in f:
+                f[k] = (f[k] or "").strip()
+        for k in ("room_id", "photo_id"):
+            if k in f and not f[k]:
+                f[k] = None
+        if "due_date" in f:
+            f["due_date"] = f["due_date"] or ""
+        self._check_task(t["project_id"], f)
+        if "done" in f:
+            f["done"] = 1 if f["done"] else 0
+            if f["done"] and not t["done"]:
+                f["done_at"], f["done_by"] = now(), who
+            elif not f["done"]:
+                f["done_at"] = f["done_by"] = ""
+        if f:
+            f["updated_at"] = now()
+            with self.db.lock, self.c:
+                self.c.execute(f"UPDATE tasks SET {', '.join(k + ' = ?' for k in f)} WHERE id = ?", (*f.values(), task_id))
+        return self.task(task_id)
+
+    def delete_task(self, task_id: int) -> None:
+        with self.db.lock, self.c:
+            self.c.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
