@@ -87,11 +87,11 @@ async function scansTable(el, params = {}, { title = '' } = {}) {
   const load = async () => {
     items = (await api('/api/items?' + qs())).items;
     const dups = items.filter((i) => i.duplicate).length;
-    $('.sum', el).textContent = `${items.length} row(s)` + (dups ? ` · ${dups} possible duplicate(s)` : '');
+    $('.sum', el).textContent = `${items.length} row(s)` + (dups ? ` · ⚠ ${dups} possible duplicate(s): hover DUP to see where else it was scanned` : '');
     tbody.innerHTML = items.map((it) => `
       <tr data-id="${it.id}" class="${it.duplicate ? 'dup' : ''}">
         <td><input type="checkbox" class="sel" ${selected.has(it.id) ? 'checked' : ''}></td>
-        <td>${it.id} ${it.duplicate ? '<span class="dup">DUP</span>' : ''}</td>
+        <td>${it.id} ${it.duplicate ? `<span class="dup" title="${esc((it.dup_seen || []).map((s) => `Also #${s.item_id}: ${s.where} (${s.when})`).join('\n') || 'Seen more than once')}">DUP</span>` : ''}</td>
         <td>${(it.photos || []).map((pid) => `<a href="/photos/${pid}" target="_blank"><img class="label" loading="lazy" src="/photos/${pid}/thumb"></a>`).join('')}</td>
         <td>${esc(it.created_at.slice(0, 16).replace('T', ' '))}</td>
         <td class="small">${esc(it.project)}</td><td class="small">${esc(it.room)}</td>

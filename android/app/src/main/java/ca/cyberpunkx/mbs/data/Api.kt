@@ -12,7 +12,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-data class SendResult(val batchId: Long, val count: Int, val duplicates: Int)
+data class SendResult(val batchId: Long, val count: Int, val duplicates: Int, val warnings: List<String> = emptyList())
 
 class ApiException(msg: String) : Exception(msg)
 
@@ -49,7 +49,32 @@ object Api {
                 batchId = o.optLong("batch_id"),
                 count = o.optJSONArray("item_ids")?.length() ?: 0,
                 duplicates = o.optJSONObject("duplicates")?.length() ?: 0,
+                warnings = o.optJSONArray("warnings")?.let { a ->
+                    (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.optJSONArray("seen")?.let { seenText(it) } }
+                }.orEmpty(),
             )
+        }
+    }
+
+    /** "SN123 already at Acme / HQ / Refresh / IDF 1 (2026-11-02)" from the server's seen[] list. */
+    fun seenText(seen: org.json.JSONArray): String? {
+        if (seen.length() == 0) return null
+        val first = seen.getJSONObject(0)
+        val id = first.optString("serial").ifBlank { first.optString("mac") }
+        val more = if (seen.length() > 1) " +${seen.length() - 1} more" else ""
+        return "$id already scanned at ${first.optString("where")} (${first.optString("when")})$more"
+    }
+
+    /** index -> warning text, for devices that are already in the system somewhere. */
+    suspend fun checkDevices(s: Settings, devices: List<Pair<String, String>>): Map<Int, String> = withContext(Dispatchers.IO) {
+        val arr = org.json.JSONArray()
+        devices.forEach { (serial, mac) -> arr.put(JSONObject().put("serial", serial).put("mac", mac)) }
+        call(authed(s, "/api/v1/check").post(JSONObject().put("devices", arr).toString().toRequestBody(JSON)).build()) { body ->
+            val hits = JSONObject(body).getJSONArray("hits")
+            (0 until hits.length()).mapNotNull { i ->
+                val h = hits.getJSONObject(i)
+                seenText(h.getJSONArray("seen"))?.let { h.getInt("index") to it }
+            }.toMap()
         }
     }
 
