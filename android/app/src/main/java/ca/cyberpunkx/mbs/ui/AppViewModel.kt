@@ -72,6 +72,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     val photoCounts = mutableStateMapOf<String, Int>()
     var lastUploaded by mutableStateOf("")
+
+    /** What reached the server lately, newest first (kept across restarts) so an empty outbox reads as "done", not "broken". */
+    val recentUploads = mutableStateListOf<String>().apply {
+        val raw = app.getSharedPreferences("mbs", android.content.Context.MODE_PRIVATE).getString("recent_uploads", "[]")
+        runCatching { org.json.JSONArray(raw) }.getOrNull()?.let { a -> for (i in 0 until a.length()) add(a.getString(i)) }
+    }
+
+    private fun logUpload(what: String) {
+        val stamp = java.text.SimpleDateFormat("MMM d HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
+        recentUploads.add(0, "$stamp · $what")
+        while (recentUploads.size > 30) recentUploads.removeAt(recentUploads.size - 1)
+        ctx.getSharedPreferences("mbs", android.content.Context.MODE_PRIVATE).edit()
+            .putString("recent_uploads", org.json.JSONArray(recentUploads.toList()).toString()).apply()
+    }
     var phase by mutableStateOf("before")
 
     init { refreshOutboxCount() }
@@ -184,6 +198,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     photoOutbox.assignBatch(b.optString("local_id"), r.batchId)
                     outbox.remove(b.optString("local_id"))
                     batches++; devicesSent += r.count; dupes += r.duplicates
+                    logUpload("📦 ${r.count} scanned device(s)")
                 } catch (e: Exception) { error = e.message; break }
             }
             if (error == null) for (p in photoOutbox.all()) {
@@ -193,6 +208,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"))
                     photoOutbox.remove(p.optString("id"))
                     pics++
+                    logUpload("📷 " + lastUploaded.ifBlank { p.optString("phase") + " photo" })
                 } catch (e: Exception) { error = e.message; break }
             }
             if (error == null) for (n in noteOutbox.all()) {
@@ -200,6 +216,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     Api.saveNote(settings, n)
                     noteOutbox.remove(n.optString("local_id"))
                     notes++
+                    logUpload("📝 " + n.optString("text").take(50))
                 } catch (e: Exception) { error = e.message; break }
             }
             refreshOutboxCount()
