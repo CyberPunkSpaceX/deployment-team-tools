@@ -86,6 +86,7 @@ fun App(vm: AppViewModel) {
     BackHandler(enabled = vm.screen != Screen.CAMERA) {
         vm.screen = when (vm.screen) {
             Screen.PAIR -> Screen.SETTINGS
+            Screen.SIGN -> Screen.TASKS
             else -> Screen.CAMERA
         }
     }
@@ -109,6 +110,7 @@ fun App(vm: AppViewModel) {
                         Screen.REVIEW -> "Review (${vm.devices.size})"
                         Screen.PHOTOS -> "Site photos"
                         Screen.TASKS -> "Tasks"
+                        Screen.SIGN -> "Client sign-off"
                         Screen.NOTES -> "Notes"
                         Screen.SETTINGS -> "Settings"
                         Screen.OUTBOX -> "Outbox"
@@ -128,6 +130,7 @@ fun App(vm: AppViewModel) {
                 val tab = when (vm.screen) {
                     Screen.CAMERA, Screen.REVIEW -> Screen.CAMERA
                     Screen.PAIR -> Screen.SETTINGS
+                    Screen.SIGN -> Screen.TASKS
                     else -> vm.screen
                 }
                 NavigationBarItem(selected = tab == Screen.CAMERA, onClick = {
@@ -153,6 +156,7 @@ fun App(vm: AppViewModel) {
                 Screen.REVIEW -> ReviewScreen(vm)
                 Screen.PHOTOS -> PhotosScreen(vm)
                 Screen.TASKS -> TasksScreen(vm)
+                Screen.SIGN -> SignOffScreen(vm)
                 Screen.NOTES -> NotesScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)
                 Screen.OUTBOX -> OutboxScreen(vm)

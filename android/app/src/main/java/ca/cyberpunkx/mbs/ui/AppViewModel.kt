@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { CAMERA, REVIEW, PHOTOS, TASKS, NOTES, SETTINGS, OUTBOX, PAIR }
+enum class Screen { CAMERA, REVIEW, PHOTOS, TASKS, SIGN, NOTES, SETTINGS, OUTBOX, PAIR }
 
 /** One editable device on the review screen. Snapshot-state backed so edits recompose. */
 class EditableDevice(d: Device, val photoIndex: Int) {
@@ -479,4 +479,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             .onFailure { toast("Couldn't stop the timer (no signal?): ${it.message}") }
     }
+
+    // ------------------------------------------------------------------ client sign-off
+
+    fun signOff(name: String, title: String, comment: String, png: ByteArray, markDone: Boolean, done: () -> Unit) =
+        viewModelScope.launch {
+            val pid = selection.projectId
+            if (pid <= 0) { toast("Pick a project first"); return@launch }
+            busy = true
+            runCatching { Api.signOff(settings, pid, name.trim(), title.trim(), comment.trim(), png, markDone) }
+                .onSuccess { toast("✍ Signed by ${name.trim()}. It's in the client report."); refreshTree(); done() }
+                .onFailure { toast("Couldn't save the signature (needs signal): ${it.message}") }
+            busy = false
+        }
 }

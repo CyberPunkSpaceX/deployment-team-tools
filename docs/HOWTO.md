@@ -89,6 +89,16 @@ the lot.
    (on site, travel, km); use the **Hide time & travel** link at the top of the report for a version without them.
 6. On the phone, the **✅ Tasks** tab has the same timer card: **▶ On site**, **🚗 Travel**, **⏹ Stop** (asks for km).
 
+### Client sign-off
+
+1. At the end of the job, click **✍ Client sign-off** (top right of the project), or on the phone
+   **✅ Tasks → ✍ Client sign-off**.
+2. Hand over the screen. The client signs with a finger, stylus or mouse, and you type their name
+   (and title/comment if you like). Leave **Mark the project done** ticked to close the job in one go.
+3. The signature appears at the end of the **📄 Client report** ("reviewed and accepted by … on …"),
+   and the project header shows **✍ Signed off by …**. Signing again later keeps the old one as history;
+   the report shows the newest. Only admins can remove a signature.
+
 ### Project view: rooms and photos
 
 ![Project photos](img/11-project-photos.png)
@@ -200,6 +210,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Export scans to Excel | Project or Global → ⬇ Excel |
 | Give the client a before/after report | Project → 📄 Client report |
 | Give every job the same standard steps | 🛠 Admin portal → 📋 Checklist templates |
+| Get the client to sign off | Project → ✍ Client sign-off (phone: ✅ Tasks → ✍ Client sign-off) |
 | Log hours and mileage | Project → ⏱ Time & travel (phone: ✅ Tasks → timer card) |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |

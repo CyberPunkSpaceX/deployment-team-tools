@@ -64,7 +64,8 @@ def _tasks(tasks: list[dict], rooms: dict, photos: dict, src) -> str:
 
 
 def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None,
-                  img_src=_web_src, tasks: list[dict] | None = None, time: dict | None = None) -> str:
+                  img_src=_web_src, tasks: list[dict] | None = None, time: dict | None = None,
+                  signoff: dict | None = None) -> str:
     """img_src(photo) -> URL; the SharePoint copy passes data: URIs so the file stands alone."""
     notes = notes or []
     checklist = _tasks(tasks or [], {r["id"]: r["name"] for r in rooms}, {p["id"]: p for p in photos}, img_src)
@@ -112,7 +113,15 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
                    f'<div><b>{hm(time["travel_minutes"])}</b><span>travel</span></div>'
                    f'<div><b>{time["km"]:g} km</b><span>driven</span></div></div>'
                    f'<p class="noprint small"><a href="?time=0">Hide time &amp; travel from this report</a></p></section>')
-    body = checklist + timebox + ("".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>")
+    sign = ""
+    if signoff:
+        who = escape(signoff["name"]) + (f", {escape(signoff['title'])}" if signoff.get("title") else "")
+        com = f'<p class="scom">“{escape(signoff["comment"])}”</p>' if signoff.get("comment") else ""
+        sign = (f'<section class="sign"><h2>Client sign-off</h2>'
+                f'<p>The work above was reviewed and accepted by <b>{who}</b> on {escape(signoff["signed_at"][:10])}.</p>{com}'
+                f'<img class="sig" src="{signoff["src"]}" alt="Signature of {escape(signoff["name"])}">'
+                f'<div class="sigline">{who}</div></section>')
+    body = checklist + timebox + ("".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>") + sign
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(ctx['client'])} - {escape(ctx['site'])} - {escape(ctx['project'])}</title>
@@ -137,6 +146,9 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
  .tbox div {{ border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 16px; min-width: 120px; }}
  .tbox b {{ display: block; font-size: 22px; }} .tbox span {{ color: #6b7280; font-size: 12px; text-transform: uppercase; }}
  .small {{ font-size: 12px; }}
+ section.sign {{ border-bottom: 0; }} .sign img.sig {{ display: block; max-width: 360px; max-height: 140px; margin-top: 10px; }}
+ .sigline {{ border-top: 1px solid #111; width: 360px; padding-top: 4px; font-size: 12px; color: #374151; }}
+ .scom {{ font-style: italic; color: #374151; }}
  .tsum {{ margin: 0 0 6px; color: #374151; font-weight: 600; }}
  ul.tl {{ list-style: none; margin: 4px 0 10px; padding: 0; }}
  ul.tl li {{ display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed #e5e7eb; break-inside: avoid; }}

@@ -204,6 +204,7 @@ class SharePoint:
             [tuple(r) for r in q("SELECT * FROM items WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT id, updated_at FROM tasks WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT id, updated_at FROM time_entries WHERE project_id = ? ORDER BY id", (pid,))],
+            [tuple(r) for r in q("SELECT id FROM signoffs WHERE project_id = ? ORDER BY id", (pid,))],
         ]
         return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
 
@@ -338,5 +339,5 @@ class SharePoint:
         self._wake.set()
 
 
-def data_uri(jpeg: bytes) -> str:
-    return "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+def data_uri(data: bytes, mime: str = "image/jpeg") -> str:
+    return f"data:{mime};base64," + base64.b64encode(data).decode()

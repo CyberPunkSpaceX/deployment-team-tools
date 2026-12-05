@@ -186,6 +186,13 @@ object Api {
         call(authed(s, "/api/v1/time/$entryId/stop").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
+    suspend fun signOff(s: Settings, projectId: Long, name: String, title: String, comment: String,
+                        png: ByteArray, markDone: Boolean): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("name", name).put("title", title).put("comment", comment).put("mark_done", markDone)
+            .put("image", "data:image/png;base64," + android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP))
+        call(authed(s, "/api/v1/projects/$projectId/signoffs").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+    }
+
     suspend fun setTaskDone(s: Settings, taskId: Long, done: Boolean): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject().put("done", done)
         call(authed(s, "/api/v1/tasks/$taskId").patch(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }

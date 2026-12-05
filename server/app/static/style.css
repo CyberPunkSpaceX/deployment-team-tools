@@ -109,3 +109,8 @@ table.tpl { width:100%; min-width:0; } table.tpl td:not(.nowrap) { white-space:n
 .timer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
 .timer .running { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; border:1px solid #f59e0b; border-radius:8px; font-weight:600; }
 .timer input { width:240px; } .manual { margin:8px 0 12px; } .manual summary { cursor:pointer; color:var(--acc); }
+/* sign-off */
+#signDlg { max-width:760px; width:95vw; }
+#sigPad { width:100%; height:auto; background:#fff; border-radius:8px; touch-action:none; cursor:crosshair; }
+.signform { display:grid; gap:6px; margin:8px 0; } .signform textarea { font:inherit; color:var(--text); background:#0f1522; border:1px solid var(--line); border-radius:6px; padding:6px; }
+.signed { color:#34d399; }
