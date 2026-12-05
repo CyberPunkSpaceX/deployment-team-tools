@@ -40,8 +40,9 @@ See [docs/INSTALL-ANDROID.md](docs/INSTALL-ANDROID.md) for installing the app an
 ```bash
 cd server
 pip install -r requirements.txt
-DATA_DIR=./data ADMIN_PASSWORD=changeme uvicorn app.main:app --reload
+DATA_DIR=./data uvicorn app.main:app --reload
 # http://127.0.0.1:8000  (API docs at /api/docs)
+# First login: admin / admin. You must change the password before anything (including the phone API) works.
 ```
 
 Phone API: `POST /api/v1/scans` with `Authorization: Bearer <token>`. The token is generated on first start
