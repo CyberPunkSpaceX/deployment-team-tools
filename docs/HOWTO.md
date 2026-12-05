@@ -111,8 +111,12 @@ the lot.
    The note shows as a yellow 📌 callout right under that photo in the client report. On the phone,
    type (or **🎤 Dictate**) the note in **📌 Note for the next photo** before you shoot; it sticks to that
    photo and then clears. Empty the note to remove it.
-5. **＋ Room** adds a room to the site (every project at that site reuses it).
-6. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
+5. **✏ Mark up:** click **✏ mark up** under a photo to draw arrows, circles, boxes or freehand (4 colours, undo).
+   **Save markup** replaces the photo everywhere (report, zip, SharePoint) but the original is kept:
+   open it again and click **Restore original** to undo. On the phone, turn on
+   **✏ Draw arrows/circles on each shot before upload** on the Photos tab.
+6. **＋ Room** adds a room to the site (every project at that site reuses it).
+7. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
    **✓ Mark done**.
 
 ### Project view: scans
@@ -214,6 +218,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Log hours and mileage | Project → ⏱ Time & travel (phone: ✅ Tasks → timer card) |
 | Spot a device that was already scanned somewhere | Phone review screen shows ⚠ "already scanned at…"; web scans table: hover **DUP** |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
+| Circle the problem on a photo | Project → Rooms & photos → ✏ mark up (phone: Photos → ✏ switch) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |
 | Pair a phone | 📱 Pair my phone |

@@ -114,3 +114,9 @@ table.tpl { width:100%; min-width:0; } table.tpl td:not(.nowrap) { white-space:n
 #sigPad { width:100%; height:auto; background:#fff; border-radius:8px; touch-action:none; cursor:crosshair; }
 .signform { display:grid; gap:6px; margin:8px 0; } .signform textarea { font:inherit; color:var(--text); background:#0f1522; border:1px solid var(--line); border-radius:6px; padding:6px; }
 .signed { color:#34d399; }
+/* photo markup */
+#mkDlg { max-width:96vw; width:1100px; }
+.mkbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
+.mkbar .tool.on { outline:2px solid var(--acc); } .swatch { width:26px; height:26px; border-radius:50%; border:2px solid #333; padding:0; }
+.swatch.on { outline:3px solid var(--acc); } .mkwrap { max-height:70vh; overflow:auto; }
+#mkCv { max-width:100%; max-height:68vh; touch-action:none; cursor:crosshair; display:block; margin:auto; }

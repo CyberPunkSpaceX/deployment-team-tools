@@ -698,6 +698,37 @@ def photo_note(photo_id: int, body: PhotoNote, p: Principal = Depends(current)):
     return {"ok": True, "note": body.note.strip()}
 
 
+@app.post("/api/photos/{photo_id}/markup")
+async def photo_markup(photo_id: int, file: UploadFile = File(...), p: Principal = Depends(current)):
+    """Arrows and circles drawn on the photo. The original is kept; DELETE puts it back."""
+    _photo_file(p, photo_id)
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(413, "Image too large (25 MB max)")
+    try:
+        jpeg = normalize_jpeg(data)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(400, f"Not an image: {e}") from e
+    ph = sites.set_markup(photo_id, jpeg)
+    (THUMBS / f"{photo_id}.jpg").unlink(missing_ok=True)
+    return ph
+
+
+@app.delete("/api/photos/{photo_id}/markup")
+def photo_markup_clear(photo_id: int, p: Principal = Depends(current)):
+    _photo_file(p, photo_id)
+    ph = sites.clear_markup(photo_id)
+    (THUMBS / f"{photo_id}.jpg").unlink(missing_ok=True)
+    return ph
+
+
+@app.get("/photos/{photo_id}/original")
+def photo_original(photo_id: int, p: Principal = Depends(current)):
+    _, path = _photo_file(p, photo_id)
+    orig = sites.original_path(photo_id)
+    return FileResponse(orig if orig.exists() else path, media_type="image/jpeg")
+
+
 @app.get("/photos/{photo_id}")
 def photo_full(photo_id: int, download: int = 0, p: Principal = Depends(current)):
     ph, path = _photo_file(p, photo_id)

@@ -51,6 +51,7 @@ async function photosPane() {
       <div class="thumbs">${list.map((ph) => `<figure><a href="/photos/${ph.id}" target="_blank"><img loading="lazy" src="/photos/${ph.id}/thumb" title="${esc(ph.filename)}"></a>
         ${ph.note ? `<div class="phnote">📌 ${esc(ph.note)}</div>` : ''}
         <figcaption>${esc(ph.filename)} <a class="cap" data-cap="${ph.id}" title="${ph.note ? 'Edit note' : 'Add a note for the client report'}">✎ note</a>
+          <a class="cap" data-mk="${ph.id}" title="Draw arrows and circles on this photo">✏ mark up${ph.marked_up ? ' ✓' : ''}</a>
           <a class="del" data-photo="${ph.id}" title="Delete">✕</a></figcaption></figure>`).join('')}</div>
       <button class="secondary small" data-upload>＋ ${phase === 'before' ? 'Before' : 'After'}</button></div>`;
   };
@@ -71,6 +72,9 @@ async function photosPane() {
     const n = prompt('Note for this photo (shows under it in the client report). Empty = remove.', ph?.note || '');
     if (n === null) return;
     await patch(`/api/photos/${a.dataset.cap}`, { note: n }); photosPane();
+  });
+  $$('[data-mk]', $('#pane')).forEach((a) => a.onclick = (e) => {
+    e.preventDefault(); markupDialog(photos.find((x) => x.id === +a.dataset.mk));
   });
   $$('.del', $('#pane')).forEach((a) => a.onclick = async (e) => {
     e.preventDefault();
@@ -255,6 +259,79 @@ async function timePane() {
     const note = prompt('Note', e.note); if (note === null) return;
     try { await patch(`/api/v1/time/${e.id}`, { minutes: Math.round(+h * 60), km: +km || 0, note }); timePane(); } catch (err) { alert(err.message); }
   });
+}
+
+// ---------------------------------------------------------------- photo markup: arrows, circles, boxes, pen
+function markupDialog(ph) {
+  let d = $('#mkDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'mkDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<div class="mkbar">
+      <b>✏ ${esc(ph.filename)}</b>
+      <span class="tools">${[['arrow', '➜ Arrow'], ['circle', '◯ Circle'], ['box', '▭ Box'], ['pen', '✎ Pen']].map(([k, l]) =>
+        `<button class="secondary small tool" data-tool="${k}">${l}</button>`).join('')}</span>
+      <span class="colors">${['#ef4444', '#f59e0b', '#22d3ee', '#ffffff'].map((c) => `<button class="swatch" data-color="${c}" style="background:${c}"></button>`).join('')}</span>
+      <button class="secondary small" id="mkUndo">↶ Undo</button>
+      ${ph.marked_up ? '<button class="secondary small" id="mkReset" title="Put the original photo back">Restore original</button>' : ''}
+    </div>
+    <div class="mkwrap"><canvas id="mkCv"></canvas></div>
+    <div class="actions"><button id="mkSave">Save markup</button><form method="dialog"><button class="secondary">Cancel</button></form>
+      <span class="muted small">The original is kept. Marked-up photos show in the report, zip and SharePoint.</span></div>`;
+  d.showModal();
+  const cv = $('#mkCv'), ctx = cv.getContext('2d'), img = new Image();
+  let tool = 'arrow', color = '#ef4444', cur = null;
+  const shapes = [];
+  const pick = () => {
+    $$('.tool', d).forEach((b) => b.classList.toggle('on', b.dataset.tool === tool));
+    $$('.swatch', d).forEach((b) => b.classList.toggle('on', b.dataset.color === color));
+  };
+  $$('.tool', d).forEach((b) => { b.onclick = () => { tool = b.dataset.tool; pick(); }; });
+  $$('.swatch', d).forEach((b) => { b.onclick = () => { color = b.dataset.color; pick(); }; });
+  pick();
+  const lw = () => Math.max(4, Math.round(cv.width / 160));
+  const draw = (s) => {
+    ctx.strokeStyle = s.color; ctx.fillStyle = s.color; ctx.lineWidth = lw(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = lw();
+    const a = s.pts[0], b = s.pts[s.pts.length - 1];
+    ctx.beginPath();
+    if (s.tool === 'pen') { s.pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke(); }
+    else if (s.tool === 'box') { ctx.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); }
+    else if (s.tool === 'circle') {
+      ctx.ellipse((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.abs(b[0] - a[0]) / 2 || 1, Math.abs(b[1] - a[1]) / 2 || 1, 0, 0, 2 * Math.PI);
+      ctx.stroke();
+    } else {
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), h = lw() * 4.5;
+      ctx.beginPath(); ctx.moveTo(b[0], b[1]);
+      ctx.lineTo(b[0] - h * Math.cos(ang - 0.45), b[1] - h * Math.sin(ang - 0.45));
+      ctx.lineTo(b[0] - h * Math.cos(ang + 0.45), b[1] - h * Math.sin(ang + 0.45));
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.shadowBlur = 0;
+  };
+  const redraw = () => { ctx.drawImage(img, 0, 0, cv.width, cv.height); shapes.forEach(draw); if (cur) draw(cur); };
+  img.onload = () => {
+    const s = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight));
+    cv.width = Math.round(img.naturalWidth * s); cv.height = Math.round(img.naturalHeight * s); redraw();
+  };
+  img.src = `/photos/${ph.id}/original?t=${Date.now()}`;   // always draw on the clean original
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); cur = { tool, color, pts: [pos(e)] }; };
+  cv.onpointermove = (e) => { if (!cur) return; if (tool === 'pen') cur.pts.push(pos(e)); else cur.pts[1] = pos(e); redraw(); };
+  cv.onpointerup = () => { if (cur && cur.pts.length > 1) shapes.push(cur); cur = null; redraw(); };
+  $('#mkUndo').onclick = () => { shapes.pop(); redraw(); };
+  if ($('#mkReset')) $('#mkReset').onclick = async () => {
+    if (!confirm('Remove all markup and restore the original photo?')) return;
+    await api(`/api/photos/${ph.id}/markup`, { method: 'DELETE' }); d.close(); photosPane();
+  };
+  $('#mkSave').onclick = async () => {
+    if (!shapes.length) return alert('Nothing drawn yet. Point at something!');
+    $('#mkSave').disabled = true;
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.9));
+    const fd = new FormData(); fd.append('file', blob, 'markup.jpg');
+    const r = await fetch(`/api/photos/${ph.id}/markup`, { method: 'POST', body: fd });
+    if (!r.ok) { $('#mkSave').disabled = false; return alert('Save failed: ' + (await r.text())); }
+    d.close(); photosPane();
+  };
 }
 
 // ---------------------------------------------------------------- client sign-off (finger, stylus or mouse)

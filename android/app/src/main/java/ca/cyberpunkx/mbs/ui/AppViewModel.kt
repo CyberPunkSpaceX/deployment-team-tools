@@ -27,7 +27,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class Screen { CAMERA, REVIEW, PHOTOS, TASKS, SIGN, NOTES, SETTINGS, OUTBOX, PAIR }
+enum class Screen { CAMERA, REVIEW, PHOTOS, MARKUP, TASKS, SIGN, NOTES, SETTINGS, OUTBOX, PAIR }
 
 /** One editable device on the review screen. Snapshot-state backed so edits recompose. */
 class EditableDevice(d: Device, val photoIndex: Int) {
@@ -504,5 +504,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val snapshot = devices.toList()
         val hits = runCatching { Api.checkDevices(settings, snapshot.map { it.serial to it.mac }) }.getOrNull() ?: return@launch
         snapshot.forEachIndexed { i, d -> d.seenElsewhere = hits[i].orEmpty() }
+    }
+
+    // ------------------------------------------------------------------ photo markup
+
+    /** Photo waiting on the markup screen (content uri as string), and whether to offer markup after each shot. */
+    var markupUri by mutableStateOf<String?>(null)
+    var markupEveryShot by mutableStateOf(false)
+
+    fun startMarkup(uri: String) { markupUri = uri; screen = Screen.MARKUP }
+
+    /** bmp = finished picture (marked up or not); null = throw the shot away. */
+    fun finishMarkup(bmp: android.graphics.Bitmap?) {
+        markupUri = null
+        screen = Screen.PHOTOS
+        if (bmp == null) return
+        viewModelScope.launch {
+            val f = withContext(Dispatchers.IO) { PhotoOutbox.jpegFile(ctx, bmp) }
+            addSitePhotos(listOf(f))
+        }
     }
 }
