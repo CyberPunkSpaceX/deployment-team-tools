@@ -25,7 +25,7 @@ services:
         target: /photos
     ports:
       - target: 8000
-        published: 8089
+        published: 8094
         protocol: tcp
         mode: ingress
     deploy:
