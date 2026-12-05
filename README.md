@@ -5,8 +5,10 @@ Tools for the people who unbox, rack and label the network gear so nobody else h
 | Tool | What it does |
 |---|---|
 | **Multi Barcode Scanner** (Android) | Point the camera at an AP/switch box, snap once, and it reads **every** barcode on the label (serial, MAC, model, part #, UPC). Works with several boxes in one photo. Sends results to the web app, or keeps them in an offline outbox. |
-| **Web app** | Collects scans, lets you review/edit rows, flags duplicates, and exports to **Excel (.xlsx)**. |
-| _Coming next_ | Client → Site → Project → Room, with before/after deployment photos filed and renamed automatically. |
+| **Web app** | Pick a **client → site → Global or one project**. Rooms with before/after photos (filed and renamed automatically), scans with label photos, notes with voice dictation, client report, photo zip and **Excel (.xlsx)** export. |
+| **Admin portal** | Users (**admin** or **deployer**, deployers only see the clients/projects you assign them), paired phones (each phone has its own revocable token), clients/sites/projects/rooms, and one-click **sample data**. |
+
+**New here?** Read the illustrated walkthrough: [docs/HOWTO.md](docs/HOWTO.md).
 
 ## Layout
 
@@ -14,7 +16,7 @@ Tools for the people who unbox, rack and label the network gear so nobody else h
 android/   Kotlin + Jetpack Compose app (CameraX + ML Kit barcode + text recognition)
 server/    FastAPI web app, SQLite, openpyxl export
 deploy/    Docker Swarm stack + nightly backup script
-docs/      Beginner guides (install the APK, pair the phone)
+docs/      Beginner guides (how-to with screenshots, install the APK, pair the phone)
 ```
 
 ## How the scanner decides what's what
@@ -45,5 +47,10 @@ DATA_DIR=./data uvicorn app.main:app --reload
 # First login: admin / admin. You must change the password before anything (including the phone API) works.
 ```
 
-Phone API: `POST /api/v1/scans` with `Authorization: Bearer <token>`. The token is generated on first start
-(`$DATA_DIR/.api_token`) and shown as a pairing QR under **📱 Pair phone**.
+Phone API: `POST /api/v1/scans` (and the rest of `/api/v1/*`) with `Authorization: Bearer <token>`. Every phone gets its
+own token from **📱 Pair my phone** (or **Admin portal → Users → 📱 Pair** for someone else). Only a hash is stored;
+revoke a lost phone under **Admin portal → Paired phones**. A phone acts as the user it was paired for, so a deployer's
+phone only sees that deployer's clients and projects.
+
+Want something to click on? **Admin portal → 🧪 Sample data → Load sample data** creates "Sample Co (demo)" with two
+sites, three projects, scans, photos and notes. Remove it with one click when you're done.

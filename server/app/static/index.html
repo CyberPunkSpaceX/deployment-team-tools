@@ -1,54 +1,10 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Deployment Team Tools · Barcode Scans</title>
-<link rel="stylesheet" href="/static/style.css">
-</head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deployment Team Tools · All scans</title><link rel="stylesheet" href="/static/style.css"></head>
 <body>
-<header>
-  <h1>▥ Deployment Team Tools <span class="muted">/ Barcode Scans</span></h1>
-  <nav class="actions">
-    <a class="tab active" href="/">Barcode Scans</a>
-    <a class="tab" href="/sites">Sites &amp; Photos</a>
-  </nav>
-  <div class="actions">
-    <input id="q" type="search" placeholder="Search serial, MAC, model, location…">
-    <select id="batch"><option value="">All batches</option></select>
-    <button id="export">⬇ Export Excel</button>
-    <button id="add" class="secondary">＋ Add row</button>
-    <button id="pairBtn" class="secondary">📱 Pair phone</button>
-    <button id="del" class="danger" disabled>🗑 Delete selected</button>
-    <a class="tab" href="/change-password">Change password</a>
-    <form method="post" action="/logout"><button class="secondary">Log out</button></form>
-  </div>
-</header>
-<main>
-  <p id="summary" class="muted"></p>
-  <div class="tablewrap">
-  <table id="grid">
-    <thead><tr>
-      <th><input type="checkbox" id="all"></th>
-      <th>ID</th><th>Photo</th><th>Scanned</th><th>Batch</th><th>Client / Site / Project</th><th>Room</th><th>Location</th><th>Model</th><th>Part #</th>
-      <th>Serial</th><th>MAC</th><th>UPC</th><th>Other codes</th><th>Notes</th>
-    </tr></thead>
-    <tbody></tbody>
-  </table>
-  </div>
-  <p class="muted small">Click any cell to edit, Enter or click away to save. Rows flagged <span class="dup">DUP</span> share a serial or MAC with another row.</p>
-</main>
-
-<dialog id="pair">
-  <h2>Pair a phone</h2>
-  <p>In the phone app open <b>Settings → Scan pairing QR</b> and point it at this code.
-     It holds the server address and the API token, so treat it like a password.</p>
-  <img id="pairImg" alt="pairing QR" width="280" height="280">
-  <p class="small">Server URL the phone will use: <code id="pairUrl"></code><br>
-     Wrong URL? Set <code>PUBLIC_URL</code> on the server.</p>
-  <form method="dialog"><button>Close</button></form>
-</dialog>
-
-<script src="/static/app.js"></script>
-</body>
-</html>
+<header id="top"></header>
+<main><h2>▥ All scans you can see</h2><section id="pane"></section></main>
+<script src="/static/common.js"></script>
+<script>(async () => { await topbar('scans'); scansTable(document.getElementById('pane'), {}); })();</script>
+</body></html>

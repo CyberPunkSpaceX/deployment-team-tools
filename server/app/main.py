@@ -1,62 +1,59 @@
-"""Deployment Team Tools web app (tool #1: barcode scans).
+"""Deployment Team Tools web app.
 
-The phone posts scans to /api/v1/scans with a bearer token. Humans log in with a
-password, review/edit rows, and export everything to Excel.
+Humans log in (admin or deployer), pick Client > Site > Global or Project, and work there:
+barcode scans, before/after photos, notes, client report. Phones pair per device and act as
+the user they were paired for. Deployers only ever see their assigned clients/projects.
 """
 import asyncio
-import hmac
 import io
 import json
 import os
 import secrets
+import zipfile
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import quote
 
 import qrcode
 import qrcode.image.svg
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.middleware.sessions import SessionMiddleware
 
+from .auth import Auth, Principal
 from .db import DB
-from .auth import Auth
 from .export import build_xlsx
 from .media import make_thumb, normalize_jpeg
 from .report import render_report
-from .sites import Sites
+from .seed import load_sample, remove_sample
+from .sites import Sites, clean
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
 VERSION = os.environ.get("APP_VERSION", "dev")
 
 
-def _secret(name: str, generate: bool = False) -> str:
-    """Read NAME from env, NAME_FILE (Docker secret), or a generated file in DATA_DIR."""
+def _secret(name: str) -> str:
+    """Read NAME from env, else a generated file in DATA_DIR."""
     if os.environ.get(name):
         return os.environ[name].strip()
-    f = os.environ.get(f"{name}_FILE")
-    if f and Path(f).exists():
-        return Path(f).read_text().strip()
-    if generate:
-        p = DATA_DIR / f".{name.lower()}"
-        if not p.exists():
-            p.write_text(secrets.token_urlsafe(32))
-            p.chmod(0o600)
-        return p.read_text().strip()
-    return ""
+    p = DATA_DIR / f".{name.lower()}"
+    if not p.exists():
+        p.write_text(secrets.token_urlsafe(32))
+        p.chmod(0o600)
+    return p.read_text().strip()
 
 
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 db = DB(DATA_DIR / "scanner.db")
 PHOTOS_DIR = Path(os.environ.get("PHOTOS_DIR", str(DATA_DIR / "photos")))
 sites = Sites(db, PHOTOS_DIR)
+auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
 THUMBS = DATA_DIR / "thumbs"
 MAX_UPLOAD = 25 * 1024 * 1024
-auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
-API_TOKEN = _secret("API_TOKEN", generate=True)
-SESSION_SECRET = _secret("SESSION_SECRET", generate=True)
+SESSION_SECRET = _secret("SESSION_SECRET")
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").rstrip("/")
 
 app = FastAPI(title="Deployment Team Tools", version=VERSION, docs_url="/api/docs", redoc_url=None)
@@ -64,45 +61,76 @@ app.add_middleware(SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax"
                    https_only=os.environ.get("COOKIE_SECURE", "0") == "1", max_age=60 * 60 * 24 * 30)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
-
-# ---------------------------------------------------------------- auth
-OPEN_PATHS = ("/login", "/logout", "/change-password", "/healthz", "/static/")
+LOCKED = "Change your password first (log in to the web app)."
 
 
-@app.middleware("http")
-async def first_login_gate(request: Request, call_next):
-    """Until the default admin/admin password is changed, nothing but the change-password page works."""
-    path = request.url.path
-    if auth.must_change and not path.startswith(OPEN_PATHS):
-        if request.method == "GET" and path in ("/", "/sites"):
-            return RedirectResponse("/change-password", 303)  # which bounces to /login if not logged in
-        return JSONResponse({"detail": "The admin password must be changed first (log in to the web app)."}, 403)
-    return await call_next(request)
+# ================================================================ who is asking
+def _session_principal(request: Request) -> Principal | None:
+    uid = request.session.get("uid")
+    if not uid:
+        return None
+    p = auth.principal(uid)
+    u = auth.user(uid) if p else None
+    if not p or request.session.get("pwv") != u["changed_at"]:
+        return None  # password changed or user disabled since this session started
+    return p
 
 
-def _logged_in(request: Request) -> bool:
-    return bool(request.session.get("user")) and request.session.get("pwv") == auth.version
+def _token_principal(request: Request) -> Principal | None:
+    h = request.headers.get("authorization", "")
+    token = h[7:].strip() if h.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
+    return auth.from_token(token)
 
 
-def require_user(request: Request):
-    if not _logged_in(request):
+def current(request: Request) -> Principal:
+    """Logged-in user or paired phone. Locked out (403) until the default password is changed."""
+    p = _session_principal(request) or _token_principal(request)
+    if not p:
+        raise HTTPException(401, "Log in or pair this phone first")
+    if p.must_change:
+        raise HTTPException(403, LOCKED)
+    return p
+
+
+def web_user(request: Request) -> Principal:
+    p = _session_principal(request)
+    if not p:
         raise HTTPException(401, "Log in first")
+    if p.must_change:
+        raise HTTPException(403, LOCKED)
+    return p
 
 
-def require_token(request: Request):
-    auth = request.headers.get("authorization", "")
-    token = auth[7:].strip() if auth.lower().startswith("bearer ") else request.headers.get("x-api-key", "")
-    if not token or not hmac.compare_digest(token, API_TOKEN):
-        raise HTTPException(401, "Bad or missing API token")
+def admin_user(p: Principal = Depends(web_user)) -> Principal:
+    if not p.is_admin:
+        raise HTTPException(403, "Admins only")
+    return p
 
 
-def user_or_token(request: Request):
-    if _logged_in(request):
-        return
-    require_token(request)
+def can_project(p: Principal, project_id: int | None) -> bool:
+    allowed = auth.allowed_projects(p)
+    return allowed is None or (project_id is not None and project_id in allowed)
 
 
-# ---------------------------------------------------------------- models
+def need_project(p: Principal, project_id: int | None):
+    if project_id is None or not sites.project_ctx(project_id):
+        raise HTTPException(404, "No such project")
+    if not can_project(p, project_id):
+        raise HTTPException(403, "You don't have access to that project")
+
+
+def _page(request: Request, file: str, admin: bool = False):
+    p = _session_principal(request)
+    if not p:
+        return RedirectResponse("/login", 303)
+    if p.must_change:
+        return RedirectResponse("/change-password", 303)
+    if admin and not p.is_admin:
+        return RedirectResponse("/", 303)
+    return FileResponse(STATIC / file)
+
+
+# ================================================================ models
 class OtherCode(BaseModel):
     value: str
     format: str = ""
@@ -144,17 +172,35 @@ class DeleteReq(BaseModel):
     ids: list[int]
 
 
-# ---------------------------------------------------------------- pages
+# ================================================================ pages + login
 @app.get("/healthz")
 def healthz():
     return {"ok": True, "version": VERSION}
 
 
 @app.get("/", response_class=HTMLResponse)
-def index(request: Request):
-    if not _logged_in(request):
-        return RedirectResponse("/login", 303)
-    return FileResponse(STATIC / "index.html")
+def home(request: Request):
+    return _page(request, "home.html")
+
+
+@app.get("/work", response_class=HTMLResponse)
+def work(request: Request):
+    return _page(request, "work.html")
+
+
+@app.get("/scans", response_class=HTMLResponse)
+def all_scans(request: Request):
+    return _page(request, "index.html")
+
+
+@app.get("/admin", response_class=HTMLResponse)
+def admin_page(request: Request):
+    return _page(request, "admin.html", admin=True)
+
+
+@app.get("/sites")
+def old_sites_page():
+    return RedirectResponse("/", 303)
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -164,31 +210,33 @@ def login_page():
 
 @app.post("/login")
 async def login(request: Request, username: str = Form("admin"), password: str = Form(...)):
-    if auth.verify(username, password):
+    u = auth.login(username, password)
+    if u:
         request.session.clear()
-        request.session["user"] = "admin"
-        request.session["pwv"] = auth.version
-        return RedirectResponse("/change-password" if auth.must_change else "/", 303)
+        request.session["uid"] = u["id"]
+        request.session["pwv"] = u["changed_at"]
+        return RedirectResponse("/change-password" if u["must_change"] else "/", 303)
     await asyncio.sleep(1)  # brute-forcers can wait like the rest of us
     return RedirectResponse("/login?bad=1", 303)
 
 
 @app.get("/change-password", response_class=HTMLResponse)
 def change_password_page(request: Request):
-    if not _logged_in(request):
+    if not _session_principal(request):
         return RedirectResponse("/login", 303)
     return FileResponse(STATIC / "change-password.html")
 
 
 @app.post("/change-password")
-def change_password(request: Request, current: str = Form(...), new: str = Form(...), confirm: str = Form(...)):
-    if not _logged_in(request):
+def change_password(request: Request, current_pw: str = Form(..., alias="current"), new: str = Form(...),
+                    confirm: str = Form(...)):
+    p = _session_principal(request)
+    if not p:
         return RedirectResponse("/login", 303)
-    err = auth.change(current, new, confirm)
+    err = auth.change_password(p.user_id, current_pw, new, confirm)
     if err:
-        from urllib.parse import quote
         return RedirectResponse(f"/change-password?err={quote(err)}", 303)
-    request.session["pwv"] = auth.version  # keep this session, every other one is now void
+    request.session["pwv"] = auth.user(p.user_id)["changed_at"]  # keep this session; others are void
     return RedirectResponse("/?changed=1", 303)
 
 
@@ -198,38 +246,106 @@ def logout(request: Request):
     return RedirectResponse("/login", 303)
 
 
-# ---------------------------------------------------------------- phone API
-@app.get("/api/v1/ping", dependencies=[Depends(require_token)])
-def ping():
-    return {"ok": True, "app": "deployment-team-tools", "version": VERSION}
+@app.get("/api/me")
+def me(p: Principal = Depends(web_user)):
+    return {"id": p.user_id, "username": p.username, "role": p.role}
 
 
-@app.post("/api/v1/scans", dependencies=[Depends(require_token)])
-def post_scans(batch: ScanBatch):
-    devices = [d for d in batch.devices
-               if any([d.serial, d.mac, d.model, d.part_number, d.upc, d.other])]
+# ================================================================ tree (filtered per user)
+def visible_tree(p: Principal) -> list[dict]:
+    tree = sites.tree()
+    allowed = auth.allowed_projects(p)
+    if allowed is None:
+        return tree
+    full = auth.allowed_clients_full(p) or set()
+    out = []
+    for c in tree:
+        whole = c["id"] in full
+        c_sites = []
+        for s in c["sites"]:
+            s["projects"] = [pr for pr in s["projects"] if pr["id"] in allowed]
+            if whole or s["projects"]:
+                c_sites.append(s)
+        if c_sites:
+            c["sites"] = c_sites
+            c["full_access"] = whole
+            out.append(c)
+    return out
+
+
+@app.get("/api/v1/tree")
+def tree(p: Principal = Depends(current)):
+    return {"clients": visible_tree(p), "role": p.role}
+
+
+KINDS = {"clients": "client", "sites": "site", "projects": "project", "rooms": "room"}
+
+
+class NewThing(BaseModel):
+    name: str
+    parent_id: int | None = None   # client_id for sites, site_id for projects and rooms
+    extra: str = ""                # client notes / site address
+
+
+class EditThing(BaseModel):
+    name: str
+    extra: str | None = None
+    status: str | None = None
+
+
+def _site_client(site_id: int | None) -> int | None:
+    r = db.conn.execute("SELECT client_id FROM sites WHERE id = ?", (site_id,)).fetchone()
+    return r[0] if r else None
+
+
+# ================================================================ scans
+@app.get("/api/v1/ping")
+def ping(p: Principal = Depends(current)):
+    return {"ok": True, "app": "deployment-team-tools", "version": VERSION, "user": p.username, "role": p.role}
+
+
+@app.post("/api/v1/scans")
+def post_scans(batch: ScanBatch, p: Principal = Depends(current)):
+    devices = [d for d in batch.devices if any([d.serial, d.mac, d.model, d.part_number, d.upc, d.other, d.notes])]
     if not devices:
         raise HTTPException(400, "No devices with any codes in this batch")
+    if batch.project_id:
+        need_project(p, batch.project_id)
     location = batch.location
     if batch.project_id and not location:
         ctx = sites.project_ctx(batch.project_id)
         room = sites._one("SELECT name FROM rooms WHERE id = ?", batch.room_id) if batch.room_id else None
-        if ctx:
-            location = " / ".join(x for x in [ctx["client"], ctx["site"], room["name"] if room else ""] if x)
-    result = db.add_batch(batch.source, location, batch.note, [d.model_dump() for d in devices])
-    if batch.project_id or batch.room_id:
-        with db.lock, db.conn:
-            db.conn.execute("UPDATE batches SET project_id = ?, room_id = ? WHERE id = ?",
-                            (batch.project_id, batch.room_id, result["batch_id"]))
-            db.conn.execute("UPDATE items SET project_id = ?, room_id = ? WHERE batch_id = ?",
-                            (batch.project_id, batch.room_id, result["batch_id"]))
+        location = " / ".join(x for x in [ctx["client"], ctx["site"], room["name"] if room else ""] if x)
+    source = batch.source or p.username
+    result = db.add_batch(source, location, batch.note, [d.model_dump() for d in devices])
+    with db.lock, db.conn:
+        db.conn.execute("UPDATE batches SET project_id = ?, room_id = ?, user_id = ? WHERE id = ?",
+                        (batch.project_id, batch.room_id, p.user_id, result["batch_id"]))
+        db.conn.execute("UPDATE items SET project_id = ?, room_id = ? WHERE batch_id = ?",
+                        (batch.project_id, batch.room_id, result["batch_id"]))
     return result
 
 
-# ---------------------------------------------------------------- UI API
-@app.get("/api/items", dependencies=[Depends(user_or_token)])
-def items(batch_id: int | None = None, q: str = "", project_id: int | None = None):
-    return {"items": _enrich(db.list_items(batch_id, q, project_id)), "batches": db.list_batches()}
+def _visible_items(p: Principal, rows: list[dict]) -> list[dict]:
+    allowed = auth.allowed_projects(p)
+    if allowed is None:
+        return rows
+    return [r for r in rows if r.get("project_id") in allowed or
+            (r.get("project_id") is None and r.get("batch_user_id") == p.user_id)]
+
+
+def _site_projects(site_id: int) -> set[int]:
+    return {r[0] for r in db.conn.execute("SELECT id FROM projects WHERE site_id = ?", (site_id,))}
+
+
+def _query_items(p: Principal, batch_id=None, q="", project_id=None, site_id=None) -> list[dict]:
+    if project_id is not None:
+        need_project(p, project_id)
+    rows = db.list_items(batch_id, q, project_id)
+    if site_id is not None:
+        ids = _site_projects(site_id)
+        rows = [r for r in rows if r.get("project_id") in ids]
+    return _enrich(_visible_items(p, rows))
 
 
 def _enrich(rows: list[dict]) -> list[dict]:
@@ -253,33 +369,57 @@ def _enrich(rows: list[dict]) -> list[dict]:
     return rows
 
 
-@app.patch("/api/items/{item_id}", dependencies=[Depends(require_user)])
-def patch_item(item_id: int, patch: ItemPatch):
-    item = db.update_item(item_id, patch.model_dump(exclude_none=True))
-    if not item:
+@app.get("/api/items")
+def items(batch_id: int | None = None, q: str = "", project_id: int | None = None, site_id: int | None = None,
+          p: Principal = Depends(current)):
+    rows = _query_items(p, batch_id, q, project_id, site_id)
+    batch_ids = {r["batch_id"] for r in rows}
+    batches = [b for b in db.list_batches() if p.is_admin or b["id"] in batch_ids]
+    return {"items": rows, "batches": batches}
+
+
+def _need_item(p: Principal, item_id: int):
+    row = next((r for r in db.list_items() if r["id"] == item_id), None)
+    if not row or not _visible_items(p, [row]):
         raise HTTPException(404, "No such item")
-    return item
 
 
-@app.post("/api/items/delete", dependencies=[Depends(require_user)])
-def delete_items(req: DeleteReq):
+@app.patch("/api/items/{item_id}")
+def patch_item(item_id: int, patch: ItemPatch, p: Principal = Depends(web_user)):
+    _need_item(p, item_id)
+    return db.update_item(item_id, patch.model_dump(exclude_none=True))
+
+
+@app.post("/api/items/delete")
+def delete_items(req: DeleteReq, p: Principal = Depends(web_user)):
+    for i in req.ids:
+        _need_item(p, i)
     return {"deleted": db.delete_items(req.ids)}
 
 
-@app.post("/api/items", dependencies=[Depends(require_user)])
-def add_manual(dev: Device):
-    return db.add_batch("web (manual)", dev.location, "", [dev.model_dump()])
+class ManualRow(Device):
+    project_id: int | None = None
 
 
-@app.get("/export.xlsx", dependencies=[Depends(user_or_token)])
-def export(batch_id: int | None = None, q: str = "", project_id: int | None = None):
-    rows = list(reversed(_enrich(db.list_items(batch_id, q, project_id))))  # oldest first reads nicer in Excel
-    name = f"barcode-scans-{datetime.now():%Y%m%d-%H%M}" + (f"-batch{batch_id}" if batch_id else "") + ".xlsx"
+@app.post("/api/items")
+def add_manual(dev: ManualRow, p: Principal = Depends(web_user)):
+    row = Device(**{**dev.model_dump(exclude={"project_id"}), "notes": dev.notes or "added by hand"})
+    return post_scans(ScanBatch(source=f"web ({p.username})", location=dev.location, project_id=dev.project_id,
+                                devices=[row]), p)
+
+
+@app.get("/export.xlsx")
+def export(batch_id: int | None = None, q: str = "", project_id: int | None = None, site_id: int | None = None,
+           p: Principal = Depends(current)):
+    rows = list(reversed(_query_items(p, batch_id, q, project_id, site_id)))  # oldest first reads nicer in Excel
+    tag = f"-project{project_id}" if project_id else f"-site{site_id}" if site_id else f"-batch{batch_id}" if batch_id else ""
+    name = f"barcode-scans-{datetime.now():%Y%m%d-%H%M}{tag}.xlsx"
     return Response(build_xlsx(rows, PUBLIC_URL),
                     media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+# ================================================================ phones
 def _server_url(request: Request) -> str:
     if PUBLIC_URL:
         return PUBLIC_URL
@@ -288,24 +428,88 @@ def _server_url(request: Request) -> str:
     return f"{proto}://{host}"
 
 
-@app.get("/api/pair", dependencies=[Depends(require_user)])
-def pair_info(request: Request):
-    url = _server_url(request)
-    return {"url": url, "payload": json.dumps({"mbs": 1, "url": url, "token": API_TOKEN})}
+class PairReq(BaseModel):
+    name: str = "Phone"
+    user_id: int | None = None   # admins may pair a phone for someone else
 
 
-@app.get("/pair.svg", dependencies=[Depends(require_user)])
-def pair_qr(request: Request):
-    """QR the phone scans to configure itself (server URL + token). Treat it like a password."""
-    payload = json.dumps({"mbs": 1, "url": _server_url(request), "token": API_TOKEN})
+@app.post("/api/pair")
+def pair(req: PairReq, request: Request, p: Principal = Depends(web_user)):
+    """Create a phone token and return a QR (SVG) holding url + token. The token is shown only now."""
+    uid = req.user_id if (req.user_id and p.is_admin) else p.user_id
+    if not auth.user(uid):
+        raise HTTPException(404, "No such user")
+    dev, token = auth.pair_device(uid, req.name)
+    payload = json.dumps({"mbs": 1, "url": _server_url(request), "token": token})
     img = qrcode.make(payload, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
     buf = io.BytesIO()
     img.save(buf)
-    return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
+    return {"device": dev, "url": _server_url(request), "svg": buf.getvalue().decode()}
 
 
-# ---------------------------------------------------------------- photos
-@app.post("/api/v1/photos", dependencies=[Depends(user_or_token)])
+@app.get("/api/devices")
+def my_devices(p: Principal = Depends(web_user)):
+    return {"devices": auth.list_devices(None if p.is_admin else p.user_id)}
+
+
+@app.post("/api/devices/{device_id}/revoke")
+def revoke(device_id: int, p: Principal = Depends(web_user)):
+    d = auth.device(device_id)
+    if not d or (not p.is_admin and d["user_id"] != p.user_id):
+        raise HTTPException(404, "No such phone")
+    auth.revoke_device(device_id)
+    return {"ok": True}
+
+
+# ================================================================ admin: users
+class NewUser(BaseModel):
+    username: str
+    display_name: str = ""
+    role: str = "deployer"
+    temp_password: str
+    client_ids: list[int] = Field(default_factory=list)
+    project_ids: list[int] = Field(default_factory=list)
+
+
+class EditUser(BaseModel):
+    role: str | None = None
+    display_name: str | None = None
+    active: bool | None = None
+    client_ids: list[int] | None = None
+    project_ids: list[int] | None = None
+    reset_password: str | None = None
+
+
+@app.get("/api/admin/users")
+def list_users(_: Principal = Depends(admin_user)):
+    return {"users": auth.list_users()}
+
+
+@app.post("/api/admin/users")
+def create_user(u: NewUser, _: Principal = Depends(admin_user)):
+    try:
+        new = auth.create_user(u.username, u.display_name, u.role, u.temp_password)
+        auth.update_user(new["id"], client_ids=u.client_ids, project_ids=u.project_ids)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"id": new["id"]}
+
+
+@app.patch("/api/admin/users/{user_id}")
+def edit_user(user_id: int, u: EditUser, p: Principal = Depends(admin_user)):
+    if user_id == p.user_id and (u.active is False or (u.role and u.role != "admin")):
+        raise HTTPException(400, "You can't demote or disable yourself. Have another admin do it.")
+    try:
+        auth.update_user(user_id, **u.model_dump())
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except KeyError as e:
+        raise HTTPException(404, "No such user") from e
+    return {"ok": True}
+
+
+# ================================================================ photos
+@app.post("/api/v1/photos")
 async def upload_photo(
     file: UploadFile = File(...),
     phase: str = Form(...),
@@ -315,7 +519,21 @@ async def upload_photo(
     note: str = Form(""),
     source: str = Form(""),
     taken_at: str = Form(""),
+    p: Principal = Depends(current),
 ):
+    if phase == "label":
+        if not batch_id:
+            raise HTTPException(400, "Label photos need batch_id")
+        b = db.conn.execute("SELECT project_id, room_id, user_id FROM batches WHERE id = ?", (batch_id,)).fetchone()
+        if not b:
+            raise HTTPException(404, "Unknown batch")
+        if not (p.is_admin or b["user_id"] == p.user_id or (b["project_id"] and can_project(p, b["project_id"]))):
+            raise HTTPException(403, "Not your batch")
+        project_id, room_id = b["project_id"], b["room_id"]
+    elif not project_id:
+        raise HTTPException(400, "Before/after photos need project_id")
+    else:
+        need_project(p, project_id)
     data = await file.read(MAX_UPLOAD + 1)
     if len(data) > MAX_UPLOAD:
         raise HTTPException(413, "Photo too large (25 MB max)")
@@ -323,59 +541,50 @@ async def upload_photo(
         jpeg = normalize_jpeg(data)
     except Exception as e:  # noqa: BLE001 - Pillow raises many things
         raise HTTPException(400, f"Not an image: {e}") from e
-    if phase == "label":
-        if not batch_id:
-            raise HTTPException(400, "Label photos need batch_id")
-        b = db.conn.execute("SELECT project_id, room_id FROM batches WHERE id = ?", (batch_id,)).fetchone()
-        if not b:
-            raise HTTPException(404, "Unknown batch")
-        project_id, room_id = b["project_id"], b["room_id"]
-    elif not project_id:
-        raise HTTPException(400, "Before/after photos need project_id")
     try:
-        return sites.add_photo(jpeg, phase, project_id, room_id, batch_id, note, source, taken_at)
+        return sites.add_photo(jpeg, phase, project_id, room_id, batch_id, note, source or p.username, taken_at)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
 
-@app.get("/api/v1/projects/{project_id}/photos", dependencies=[Depends(user_or_token)])
-def project_photos(project_id: int):
-    ctx = sites.project_ctx(project_id)
-    if not ctx:
-        raise HTTPException(404, "No such project")
-    return {"project": ctx, "photos": sites.photos(project_id=project_id)}
+@app.get("/api/v1/projects/{project_id}/photos")
+def project_photos(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    return {"project": sites.project_ctx(project_id), "photos": sites.photos(project_id=project_id)}
 
 
-@app.get("/api/batches/{batch_id}/photos", dependencies=[Depends(user_or_token)])
-def batch_photos(batch_id: int):
-    return {"photos": sites.photos(batch_id=batch_id)}
-
-
-@app.delete("/api/photos/{photo_id}", dependencies=[Depends(require_user)])
-def delete_photo(photo_id: int):
-    if not sites.delete_photo(photo_id):
+def _photo_file(p: Principal, photo_id: int) -> tuple[dict, Path]:
+    ph = sites.photo(photo_id)
+    if not ph or not (PHOTOS_DIR / ph["path"]).exists():
         raise HTTPException(404, "No such photo")
+    if not p.is_admin:
+        ok = ph["project_id"] and can_project(p, ph["project_id"])
+        if not ok and ph["batch_id"]:
+            b = db.conn.execute("SELECT user_id FROM batches WHERE id = ?", (ph["batch_id"],)).fetchone()
+            ok = bool(b and b["user_id"] == p.user_id)
+        if not ok:
+            raise HTTPException(404, "No such photo")
+    return ph, PHOTOS_DIR / ph["path"]
+
+
+@app.delete("/api/photos/{photo_id}")
+def delete_photo(photo_id: int, p: Principal = Depends(web_user)):
+    _photo_file(p, photo_id)
+    sites.delete_photo(photo_id)
     (THUMBS / f"{photo_id}.jpg").unlink(missing_ok=True)
     return {"ok": True}
 
 
-def _photo_file(photo_id: int) -> tuple[dict, Path]:
-    p = sites.photo(photo_id)
-    if not p or not (PHOTOS_DIR / p["path"]).exists():
-        raise HTTPException(404, "No such photo")
-    return p, PHOTOS_DIR / p["path"]
-
-
-@app.get("/photos/{photo_id}", dependencies=[Depends(user_or_token)])
-def photo_full(photo_id: int, download: int = 0):
-    p, path = _photo_file(photo_id)
+@app.get("/photos/{photo_id}")
+def photo_full(photo_id: int, download: int = 0, p: Principal = Depends(current)):
+    ph, path = _photo_file(p, photo_id)
     disp = "attachment" if download else "inline"
-    return FileResponse(path, media_type="image/jpeg", filename=p["filename"], content_disposition_type=disp)
+    return FileResponse(path, media_type="image/jpeg", filename=ph["filename"], content_disposition_type=disp)
 
 
-@app.get("/photos/{photo_id}/thumb", dependencies=[Depends(user_or_token)])
-def photo_thumb(photo_id: int):
-    _, path = _photo_file(photo_id)
+@app.get("/photos/{photo_id}/thumb")
+def photo_thumb(photo_id: int, p: Principal = Depends(current)):
+    _, path = _photo_file(p, photo_id)
     t = THUMBS / f"{photo_id}.jpg"
     if not t.exists() or t.stat().st_mtime < path.stat().st_mtime:
         THUMBS.mkdir(parents=True, exist_ok=True)
@@ -383,39 +592,32 @@ def photo_thumb(photo_id: int):
     return FileResponse(t, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
 
-@app.get("/projects/{project_id}/report", response_class=HTMLResponse, dependencies=[Depends(require_user)])
-def project_report(project_id: int):
+@app.get("/projects/{project_id}/report", response_class=HTMLResponse)
+def project_report(project_id: int, p: Principal = Depends(web_user)):
+    need_project(p, project_id)
     ctx = sites.project_ctx(project_id)
-    if not ctx:
-        raise HTTPException(404, "No such project")
     rooms = [dict(r) for r in db.conn.execute("SELECT * FROM rooms WHERE site_id = ? ORDER BY name", (ctx["site_id"],))]
-    items = [dict(r) for r in db.conn.execute(
-        "SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
-    return render_report(ctx, rooms, sites.photos(project_id=project_id), items, sites.notes(project_id))
+    items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
+    return render_report(ctx, rooms, sites.photos(project_id=project_id), items_, sites.notes(project_id))
 
 
-@app.get("/projects/{project_id}/photos.zip", dependencies=[Depends(require_user)])
-def project_zip(project_id: int):
-    import zipfile
-
+@app.get("/projects/{project_id}/photos.zip")
+def project_zip(project_id: int, p: Principal = Depends(web_user)):
+    need_project(p, project_id)
     ctx = sites.project_ctx(project_id)
-    if not ctx:
-        raise HTTPException(404, "No such project")
-    photos = sites.photos(project_id=project_id)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as z:  # JPEGs don't compress; don't waste CPU pretending
-        for p in photos:
-            f = PHOTOS_DIR / p["path"]
+        for ph in sites.photos(project_id=project_id):
+            f = PHOTOS_DIR / ph["path"]
             if f.exists():
-                z.write(f, arcname=p["path"])
+                z.write(f, arcname=ph["path"])
     buf.seek(0)
-    from .sites import clean
     name = " - ".join(clean(x) for x in (ctx["client"], ctx["site"], ctx["project"])) + ".zip"
     return StreamingResponse(buf, media_type="application/zip",
                              headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-# ---------------------------------------------------------------- notes
+# ================================================================ notes
 class NoteIn(BaseModel):
     text: str
     project_id: int
@@ -423,79 +625,94 @@ class NoteIn(BaseModel):
     source: str = ""
 
 
-@app.get("/api/v1/projects/{project_id}/notes", dependencies=[Depends(user_or_token)])
-def list_notes(project_id: int):
+@app.get("/api/v1/projects/{project_id}/notes")
+def list_notes(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
     return {"notes": sites.notes(project_id)}
 
 
-@app.post("/api/v1/notes", dependencies=[Depends(user_or_token)])
-def add_note(n: NoteIn):
+@app.get("/api/v1/sites/{site_id}/overview")
+def site_overview(site_id: int, p: Principal = Depends(current)):
+    """Global view of one site: every project the user can see, with counts and notes combined."""
+    projects = [pr for c in visible_tree(p) for s in c["sites"] if s["id"] == site_id for pr in s["projects"]]
+    notes = []
+    for pr in projects:
+        for n in sites.notes(pr["id"]):
+            n["project"] = pr["name"]
+            notes.append(n)
+    notes.sort(key=lambda n: n["updated_at"], reverse=True)
+    return {"projects": projects, "notes": notes}
+
+
+@app.post("/api/v1/notes")
+def add_note(n: NoteIn, p: Principal = Depends(current)):
+    need_project(p, n.project_id)
     try:
-        return sites.save_note(None, n.project_id, n.room_id, n.text, n.source)
+        return sites.save_note(None, n.project_id, n.room_id, n.text, n.source or p.username)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
 
-@app.patch("/api/v1/notes/{note_id}", dependencies=[Depends(user_or_token)])
-def edit_note(note_id: int, n: NoteIn):
+@app.patch("/api/v1/notes/{note_id}")
+def edit_note(note_id: int, n: NoteIn, p: Principal = Depends(current)):
+    need_project(p, n.project_id)
+    old = sites._one("SELECT project_id FROM notes WHERE id = ?", note_id)
+    if not old:
+        raise HTTPException(404, "No such note")
+    need_project(p, old["project_id"])
     try:
-        return sites.save_note(note_id, n.project_id, n.room_id, n.text, n.source)
+        return sites.save_note(note_id, n.project_id, n.room_id, n.text, n.source or p.username)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
-    except KeyError as e:
-        raise HTTPException(404, "No such note") from e
 
 
-@app.delete("/api/v1/notes/{note_id}", dependencies=[Depends(require_user)])
-def remove_note(note_id: int):
-    sites.delete_note(note_id)
-    return {"ok": True}
+# ================================================================ admin: sample data
+@app.post("/api/admin/sample")
+def sample_load(p: Principal = Depends(admin_user)):
+    return load_sample(db, sites, p.user_id)
 
 
-@app.get("/sites", response_class=HTMLResponse)
-def sites_page(request: Request):
-    if not _logged_in(request):
-        return RedirectResponse("/login", 303)
-    return FileResponse(STATIC / "sites.html")
+@app.delete("/api/admin/sample")
+def sample_remove(_: Principal = Depends(admin_user)):
+    return {"removed": remove_sample(db, sites)}
 
 
-# ---------------------------------------------------------------- clients / sites / projects / rooms
-KINDS = {"clients": "client", "sites": "site", "projects": "project", "rooms": "room"}
-
-
-class NewThing(BaseModel):
-    name: str
-    parent_id: int | None = None   # client_id for sites, site_id for projects and rooms
-    extra: str = ""                # client notes / site address
-
-
-class EditThing(BaseModel):
-    name: str
-    extra: str | None = None
-    status: str | None = None
-
-
-@app.get("/api/v1/tree", dependencies=[Depends(user_or_token)])
-def tree():
-    return {"clients": sites.tree()}
-
-
-@app.post("/api/v1/{kind}", dependencies=[Depends(user_or_token)])
-def create_thing(kind: str, body: NewThing):
-    if kind not in KINDS:
+# ================================================================ generic CRUD (must stay last: catch-all paths)
+@app.post("/api/v1/{kind}")
+def create_thing(kind: str, body: NewThing, p: Principal = Depends(current)):
+    if kind not in KINDS or kind in ("photos", "scans", "notes"):
         raise HTTPException(404, "Unknown type")
-    if KINDS[kind] != "client" and not body.parent_id:
+    k = KINDS[kind]
+    if k != "client" and not body.parent_id:
         raise HTTPException(400, "parent_id is required")
+    if not p.is_admin:
+        # Deployers: no new clients/sites. Projects only under clients they fully own.
+        # Rooms on any site where they can see at least one project.
+        if k in ("client", "site"):
+            raise HTTPException(403, "Only an admin can create clients and sites")
+        client_id = _site_client(body.parent_id)
+        if k == "project" and client_id not in (auth.allowed_clients_full(p) or set()):
+            raise HTTPException(403, "Ask an admin to create projects for this client")
+        if k == "room":
+            visible_sites = {s["id"] for c in visible_tree(p) for s in c["sites"]}
+            if body.parent_id not in visible_sites:
+                raise HTTPException(403, "You don't have access to that site")
     try:
-        return sites.create(KINDS[kind], body.name, body.parent_id, body.extra)
+        return sites.create(k, body.name, body.parent_id, body.extra)
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
 
-@app.patch("/api/v1/{kind}/{obj_id}", dependencies=[Depends(require_user)])
-def edit_thing(kind: str, obj_id: int, body: EditThing):
+@app.patch("/api/v1/{kind}/{obj_id}")
+def edit_thing(kind: str, obj_id: int, body: EditThing, p: Principal = Depends(current)):
     if kind not in KINDS:
         raise HTTPException(404, "Unknown type")
+    if not p.is_admin:
+        # Deployers may mark their own projects done/active, nothing else
+        if not (kind == "projects" and can_project(p, obj_id) and body.status is not None):
+            raise HTTPException(403, "Only an admin can rename or edit that")
+        cur = sites._one("SELECT name FROM projects WHERE id = ?", obj_id)
+        body = EditThing(name=cur["name"], status=body.status)
     try:
         return sites.rename(KINDS[kind], obj_id, body.name, body.extra, body.status)
     except ValueError as e:
@@ -504,11 +721,18 @@ def edit_thing(kind: str, obj_id: int, body: EditThing):
         raise HTTPException(404, "Not found") from e
 
 
-@app.delete("/api/v1/{kind}/{obj_id}", dependencies=[Depends(require_user)])
-def delete_thing(kind: str, obj_id: int):
+@app.delete("/api/v1/{kind}/{obj_id}")
+def delete_thing(kind: str, obj_id: int, p: Principal = Depends(web_user)):
+    if kind == "notes":
+        n = sites._one("SELECT project_id FROM notes WHERE id = ?", obj_id)
+        if not n:
+            raise HTTPException(404, "No such note")
+        need_project(p, n["project_id"])
+        sites.delete_note(obj_id)
+        return {"ok": True}
     if kind not in KINDS:
         raise HTTPException(404, "Unknown type")
+    if not p.is_admin:
+        raise HTTPException(403, "Admins only")
     sites.delete(KINDS[kind], obj_id)
     return {"ok": True}
-
-

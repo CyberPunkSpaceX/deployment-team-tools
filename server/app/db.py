@@ -130,7 +130,7 @@ class DB:
         return self._item(row) if row else None
 
     def list_items(self, batch_id: int | None = None, q: str = "", project_id: int | None = None) -> list[dict]:
-        sql = ("SELECT i.*, b.source AS source FROM items i LEFT JOIN batches b ON b.id = i.batch_id"
+        sql = ("SELECT i.*, b.source AS source, b.user_id AS batch_user_id FROM items i LEFT JOIN batches b ON b.id = i.batch_id"
                " WHERE 1=1")
         args: list = []
         if batch_id is not None:

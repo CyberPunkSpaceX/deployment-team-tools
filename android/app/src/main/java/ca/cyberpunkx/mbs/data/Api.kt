@@ -27,10 +27,12 @@ object Api {
         val req = Request.Builder().url("${s.serverUrl}/api/v1/ping")
             .header("Authorization", "Bearer ${s.token}").build()
         client.newCall(req).execute().use { r ->
-            if (r.code == 401) throw ApiException("Server says the token is wrong (401)")
-            if (!r.isSuccessful) throw ApiException("Server answered HTTP ${r.code}")
-            val o = JSONObject(r.body?.string() ?: "{}")
-            "Connected · server version ${o.optString("version", "?")}"
+            val body = r.body?.string() ?: "{}"
+            if (r.code == 401) throw ApiException("This phone isn't paired (or was revoked). Ask an admin for a new pairing QR.")
+            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "Server answered HTTP ${r.code}")
+            val o = JSONObject(body)
+            val who = o.optString("user").takeIf { it.isNotBlank() }?.let { " as $it (${o.optString("role")})" } ?: ""
+            "Connected$who · server version ${o.optString("version", "?")}"
         }
     }
 
@@ -41,7 +43,7 @@ object Api {
         client.newCall(req).execute().use { r ->
             val body = r.body?.string() ?: ""
             if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.")
-            if (!r.isSuccessful) throw ApiException("HTTP ${r.code}: ${body.take(200)}")
+            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "HTTP ${r.code}: ${body.take(200)}")
             val o = JSONObject(body)
             SendResult(
                 batchId = o.optLong("batch_id"),
@@ -51,6 +53,10 @@ object Api {
         }
     }
 
+    /** FastAPI puts the human-readable reason in {"detail": "..."}; 403s say what the role can't do. */
+    private fun detailOf(body: String): String? =
+        runCatching { JSONObject(body).optString("detail") }.getOrNull()?.takeIf { it.isNotBlank() }
+
     private fun authed(s: Settings, path: String) =
         Request.Builder().url("${s.serverUrl}$path").header("Authorization", "Bearer ${s.token}")
 
@@ -58,10 +64,7 @@ object Api {
         client.newCall(req).execute().use { r ->
             val body = r.body?.string() ?: ""
             if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.")
-            if (!r.isSuccessful) {
-                val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull()
-                throw ApiException(detail?.takeIf { it.isNotBlank() } ?: "HTTP ${r.code}")
-            }
+            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "HTTP ${r.code}")
             parse(body)
         }
 
