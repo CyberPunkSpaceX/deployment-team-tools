@@ -36,6 +36,7 @@ from .sharepoint import GraphError, SharePoint, data_uri
 from .sites import Sites, clean
 from .timelog import TimeLog
 from .signoff import SignOffs
+from .labels import LAYOUT_NAMES, build_labels
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -437,6 +438,26 @@ def items(batch_id: int | None = None, q: str = "", project_id: int | None = Non
     batch_ids = {r["batch_id"] for r in rows}
     batches = [b for b in db.list_batches() if p.is_admin or b["id"] in batch_ids]
     return {"items": rows, "batches": batches}
+
+
+@app.get("/api/labels/layouts")
+def label_layouts(_: Principal = Depends(current)):
+    return {"layouts": [{"id": k, "name": v} for k, v in LAYOUT_NAMES.items()]}
+
+
+@app.get("/labels.pdf")
+def labels_pdf(ids: str = "", q: str = "", project_id: int | None = None, site_id: int | None = None, layout: str = "letter-30",
+               header: str = "", qr: int = 1, skip: int = 0, outline: int = 0, p: Principal = Depends(current)):
+    """Labels for chosen rows (ids=1,2,3) or everything in a project/site the user can see."""
+    rows = list(reversed(_query_items(p, None, q, project_id, site_id)))   # oldest first = scan order
+    if ids:
+        want = {int(x) for x in ids.split(",") if x.strip().isdigit()}
+        rows = [r for r in rows if r["id"] in want]
+    try:
+        pdf = build_labels(rows[:2000], layout, header.strip()[:60], bool(qr), skip, bool(outline))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": 'inline; filename="labels.pdf"'})
 
 
 def _need_item(p: Principal, item_id: int):
