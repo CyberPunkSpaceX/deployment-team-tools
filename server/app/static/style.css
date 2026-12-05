@@ -102,3 +102,10 @@ td.nowrap { white-space:nowrap; } td.nowrap button { margin-left:6px; }
 .tplbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:0 0 8px; font-size:13px; color:var(--muted, #9ca3af); }
 .tplbar.big { padding:10px 12px; border:1px dashed var(--acc); border-radius:8px; color:var(--text); font-size:14px; }
 table.tpl { width:100%; min-width:0; } table.tpl td:not(.nowrap) { white-space:normal; } table.tpl td:first-child { white-space:nowrap; } #tplName { width:100%; margin-bottom:6px; }
+/* time + travel */
+.tbox { display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+.tbox > div { background:var(--panel); border-radius:8px; padding:10px 16px; min-width:120px; }
+.tbox b { display:block; font-size:22px; } .tbox span { color:#9ca3af; font-size:12px; text-transform:uppercase; }
+.timer { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; }
+.timer .running { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 14px; border:1px solid #f59e0b; border-radius:8px; font-weight:600; }
+.timer input { width:240px; } .manual { margin:8px 0 12px; } .manual summary { cursor:pointer; color:var(--acc); }

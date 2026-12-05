@@ -34,6 +34,7 @@ from .report import render_report
 from .seed import load_sample, remove_sample
 from .sharepoint import GraphError, SharePoint, data_uri
 from .sites import Sites, clean
+from .timelog import TimeLog
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -55,6 +56,7 @@ DATA_DIR.mkdir(parents=True, exist_ok=True)
 db = DB(DATA_DIR / "scanner.db")
 PHOTOS_DIR = Path(os.environ.get("PHOTOS_DIR", str(DATA_DIR / "photos")))
 sites = Sites(db, PHOTOS_DIR)
+timelog = TimeLog(db)
 auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
 THUMBS = DATA_DIR / "thumbs"
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -669,13 +671,14 @@ def photo_thumb(photo_id: int, p: Principal = Depends(current)):
 
 
 @app.get("/projects/{project_id}/report", response_class=HTMLResponse)
-def project_report(project_id: int, p: Principal = Depends(web_user)):
+def project_report(project_id: int, time: int = 1, p: Principal = Depends(web_user)):
     need_project(p, project_id)
     ctx = sites.project_ctx(project_id)
     rooms = [dict(r) for r in db.conn.execute("SELECT * FROM rooms WHERE site_id = ? ORDER BY name", (ctx["site_id"],))]
     items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
     return render_report(ctx, rooms, sites.photos(project_id=project_id), items_, sites.notes(project_id),
-                         tasks=sites.tasks(project_id))
+                         tasks=sites.tasks(project_id),
+                         time=timelog.totals(timelog.entries(project_id)) if time else None)
 
 
 @app.get("/projects/{project_id}/photos.zip")
@@ -802,6 +805,122 @@ def delete_task(task_id: int, p: Principal = Depends(current)):
     _task(p, task_id)
     sites.delete_task(task_id)
     return {"ok": True}
+
+
+# ================================================================ time on site + travel
+class TimerStart(BaseModel):
+    kind: str = "work"
+    day: str = ""                       # user's local date
+    odo_start: float | None = None
+
+
+class TimerStop(BaseModel):
+    km: float | None = None
+    odo_end: float | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+class TimeIn(BaseModel):
+    project_id: int
+    kind: str = "work"
+    day: str = ""
+    minutes: int = 0
+    km: float = 0
+    note: str = Field("", max_length=1000)
+
+
+class TimeEdit(BaseModel):
+    kind: str | None = None
+    day: str | None = None
+    minutes: int | None = None
+    km: float | None = None
+    note: str | None = Field(None, max_length=1000)
+
+
+def _entry(p: Principal, eid: int) -> dict:
+    e = timelog._one(eid)
+    if not e:
+        raise HTTPException(404, "No such time entry")
+    need_project(p, e["project_id"])
+    if not p.is_admin and e["user_id"] != p.user_id:
+        raise HTTPException(403, "That's someone else's time")
+    return e
+
+
+def _ctx_name(pid: int) -> str:
+    c = sites.project_ctx(pid)
+    return f"{c['client']} / {c['site']} / {c['project']}" if c else ""
+
+
+@app.get("/api/v1/projects/{project_id}/time")
+def list_time(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    entries = timelog.entries(project_id)
+    return {"entries": entries, "totals": timelog.totals(entries)}
+
+
+@app.get("/api/v1/me/timer")
+def my_timer(p: Principal = Depends(current)):
+    """The caller's running timer, on any project (so the phone can show 'you're still on the clock')."""
+    e = timelog.running(p.user_id)
+    if e:
+        e["project"] = _ctx_name(e["project_id"])
+    return {"running": e}
+
+
+@app.post("/api/v1/projects/{project_id}/timer")
+def start_timer(project_id: int, body: TimerStart, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    try:
+        return timelog.start(project_id, body.kind, p.user_id, p.username, body.day, body.odo_start,
+                             "phone" if p.device_id else "web")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/v1/time/{eid}/stop")
+def stop_timer(eid: int, body: TimerStop, p: Principal = Depends(current)):
+    _entry(p, eid)
+    try:
+        return timelog.stop(eid, body.km, body.odo_end, body.note)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/v1/time")
+def add_time(t: TimeIn, p: Principal = Depends(current)):
+    need_project(p, t.project_id)
+    try:
+        return timelog.add(t.project_id, t.kind, t.day, t.minutes, t.km, t.note, p.user_id, p.username,
+                           "phone" if p.device_id else "web")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.patch("/api/v1/time/{eid}")
+def edit_time(eid: int, t: TimeEdit, p: Principal = Depends(current)):
+    _entry(p, eid)
+    try:
+        return timelog.edit(eid, t.model_dump(exclude_unset=True))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.delete("/api/v1/time/{eid}")
+def delete_time(eid: int, p: Principal = Depends(current)):
+    _entry(p, eid)
+    timelog.delete(eid)
+    return {"ok": True}
+
+
+@app.get("/projects/{project_id}/time.xlsx")
+def time_xlsx(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    ctx = sites.project_ctx(project_id)
+    name = " - ".join(clean(x) for x in (ctx["client"], ctx["site"], ctx["project"])) + " - Time and travel.xlsx"
+    return Response(timelog.xlsx(ctx, timelog.entries(project_id)),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 # ================================================================ checklist templates
@@ -932,6 +1051,9 @@ def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
         txt = "\n\n".join(f"[{n['updated_at'][:16].replace('T', ' ')}] {rn.get(n['room_id'], 'General')} ({n['source']})\n{n['text']}"
                            for n in sorted(notes, key=lambda n: n["created_at"]))
         out.append(("notes", f"Notes - {tag}.txt", txt.encode()))
+    entries = timelog.entries(pid)
+    if entries:
+        out.append(("time", f"Time and travel - {tag}.xlsx", timelog.xlsx(ctx, entries)))
     photos = sites.photos(project_id=pid)
     tasks = sites.tasks(pid)
     if photos or notes or rows or tasks:
@@ -941,7 +1063,8 @@ def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
             except OSError:
                 return ""
         items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (pid,))]
-        html = render_report(ctx, rooms, photos, items_, notes, img_src=src, tasks=tasks)
+        html = render_report(ctx, rooms, photos, items_, notes, img_src=src, tasks=tasks,
+                             time=timelog.totals(timelog.entries(pid)))
         out.append(("report", f"Client report - {tag}.html", html.encode()))
     return out
 

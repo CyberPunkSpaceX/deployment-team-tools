@@ -79,6 +79,16 @@ the lot.
    **📷 Done + photo** to snap proof: the photo uploads (or waits in the Outbox) and ticks the task off.
 7. The **📄 Client report** starts with a **Work checklist**: what's done (with proof photos) and what's still to do.
 
+### Project view: time and travel
+
+1. **⏱ Time & travel** tab: **▶ Start on-site timer** or **🚗 Start travel timer** (type the odometer if you like).
+2. **⏹ Stop** when done. For travel, type the km driven or the odometer at arrival and it works out the km.
+3. One timer per person: starting a new one (on any project) stops the old one.
+4. Forgot to start it? **＋ Add time or km by hand** (hours, km, date, note). **edit**/**delete** fix mistakes.
+5. **⬇ Timesheet Excel** downloads every entry plus totals. The client report shows the totals
+   (on site, travel, km); use the **Hide time & travel** link at the top of the report for a version without them.
+6. On the phone, the **✅ Tasks** tab has the same timer card: **▶ On site**, **🚗 Travel**, **⏹ Stop** (asks for km).
+
 ### Project view: rooms and photos
 
 ![Project photos](img/11-project-photos.png)
@@ -190,6 +200,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Export scans to Excel | Project or Global → ⬇ Excel |
 | Give the client a before/after report | Project → 📄 Client report |
 | Give every job the same standard steps | 🛠 Admin portal → 📋 Checklist templates |
+| Log hours and mileage | Project → ⏱ Time & travel (phone: ✅ Tasks → timer card) |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |

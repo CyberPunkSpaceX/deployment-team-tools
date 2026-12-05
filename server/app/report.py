@@ -64,7 +64,7 @@ def _tasks(tasks: list[dict], rooms: dict, photos: dict, src) -> str:
 
 
 def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None,
-                  img_src=_web_src, tasks: list[dict] | None = None) -> str:
+                  img_src=_web_src, tasks: list[dict] | None = None, time: dict | None = None) -> str:
     """img_src(photo) -> URL; the SharePoint copy passes data: URIs so the file stands alone."""
     notes = notes or []
     checklist = _tasks(tasks or [], {r["id"]: r["name"] for r in rooms}, {p["id"]: p for p in photos}, img_src)
@@ -103,7 +103,16 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
   {_notes([n for n in notes if n["room_id"] == rid])}
   {dev_html}
 </section>""")
-    body = checklist + ("".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>")
+    timebox = ""
+    if time and (time["work_minutes"] or time["travel_minutes"] or time["km"]):
+        def hm(m: int) -> str:
+            return f"{m // 60}h {m % 60:02d}m"
+        timebox = (f'<section class="time"><h2>Time &amp; travel</h2><div class="tbox">'
+                   f'<div><b>{hm(time["work_minutes"])}</b><span>on site</span></div>'
+                   f'<div><b>{hm(time["travel_minutes"])}</b><span>travel</span></div>'
+                   f'<div><b>{time["km"]:g} km</b><span>driven</span></div></div>'
+                   f'<p class="noprint small"><a href="?time=0">Hide time &amp; travel from this report</a></p></section>')
+    body = checklist + timebox + ("".join(sections) or "<p>No before/after photos yet. Go take some, the client is waiting.</p>")
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(ctx['client'])} - {escape(ctx['site'])} - {escape(ctx['project'])}</title>
@@ -124,6 +133,10 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
  table {{ border-collapse: collapse; font-size: 12px; }} td, th {{ border: 1px solid #e5e7eb; padding: 3px 8px; text-align: left; font-family: ui-monospace, monospace; }}
  ul.notes {{ margin: 4px 0; padding-left: 18px; white-space: pre-wrap; }}
  .noprint a {{ color: #22d3ee; }}
+ .tbox {{ display: flex; gap: 14px; flex-wrap: wrap; }}
+ .tbox div {{ border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px 16px; min-width: 120px; }}
+ .tbox b {{ display: block; font-size: 22px; }} .tbox span {{ color: #6b7280; font-size: 12px; text-transform: uppercase; }}
+ .small {{ font-size: 12px; }}
  .tsum {{ margin: 0 0 6px; color: #374151; font-weight: 600; }}
  ul.tl {{ list-style: none; margin: 4px 0 10px; padding: 0; }}
  ul.tl li {{ display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-bottom: 1px dashed #e5e7eb; break-inside: avoid; }}

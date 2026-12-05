@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         if (vm.settings.configured) {
             vm.checkForUpdate(quiet = true)
+            vm.loadTime()
             vm.refreshTree()
             if (vm.outboxCount > 0) vm.sync()
         }

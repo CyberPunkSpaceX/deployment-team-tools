@@ -445,4 +445,38 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         sync(announce = true).join()
         loadTasks()
     }
+
+    // ------------------------------------------------------------------ time on site + travel
+
+    var timer by mutableStateOf<org.json.JSONObject?>(null)
+    var timeTotals by mutableStateOf<org.json.JSONObject?>(null)
+
+    fun loadTime() = viewModelScope.launch {
+        if (!settings.configured) return@launch
+        runCatching { Api.myTimer(settings) }.onSuccess { timer = it }
+        val pid = selection.projectId
+        timeTotals = if (pid > 0) runCatching { Api.timeTotals(settings, pid) }.getOrNull() else null
+    }
+
+    fun startTimer(kind: String, odoStart: Double?) = viewModelScope.launch {
+        val pid = selection.projectId
+        if (pid <= 0) { toast("Pick a project first"); return@launch }
+        runCatching { Api.startTimer(settings, pid, kind, odoStart) }
+            .onSuccess {
+                toast(if (kind == "travel") "🚗 Travel timer started. Eyes on the road." else "🛠 On-site timer started")
+                loadTime()
+            }
+            .onFailure { toast("Couldn't start the timer (no signal?): ${it.message}") }
+    }
+
+    fun stopTimer(km: Double?, odoEnd: Double?) = viewModelScope.launch {
+        val t = timer ?: return@launch
+        runCatching { Api.stopTimer(settings, t.optLong("id"), km, odoEnd) }
+            .onSuccess {
+                val mins = it.optInt("minutes")
+                toast("⏹ Logged ${mins / 60}h ${"%02d".format(mins % 60)}m" + if (it.optDouble("km", 0.0) > 0) " · ${it.optDouble("km")} km" else "")
+                loadTime()
+            }
+            .onFailure { toast("Couldn't stop the timer (no signal?): ${it.message}") }
+    }
 }
