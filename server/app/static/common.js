@@ -35,7 +35,8 @@ async function topbar(active) {
 
 // Android browsers only open the app via intent:// links; elsewhere keep dtt://.
 const appLink = (dtt) => /Android/i.test(navigator.userAgent)
-  ? dtt.replace(/^dtt:\/\//, 'intent://') + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;end' : dtt;
+  ? dtt.replace(/^dtt:\/\//, 'intent://') + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;S.browser_fallback_url='
+    + encodeURIComponent(location.origin + '/pair-phone?noapp=1') + ';end' : dtt;
 
 function pairDialog(userId, forName) {
   let d = $('#pairDlg');
