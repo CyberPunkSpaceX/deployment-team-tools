@@ -4,10 +4,8 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.RectF
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,7 +77,7 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
 
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            runCatching { decode(context, uri) }
+            runCatching { ImageUtil.decode(context, uri, MAX_SIDE) }
                 .onSuccess { vm.analyze(it) }
                 .onFailure { vm.toast("Couldn't open that photo: ${it.message}") }
         }
@@ -187,16 +185,4 @@ private fun upright(image: ImageProxy): Bitmap {
     if (rot == 0 && scale == 1f) return src
     val m = Matrix().apply { postRotate(rot.toFloat()); postScale(scale, scale) }
     return Bitmap.createBitmap(src, 0, 0, src.width, src.height, m, true)
-}
-
-private fun decode(context: Context, uri: Uri): Bitmap {
-    val source = ImageDecoder.createSource(context.contentResolver, uri)
-    return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE // ML Kit can't read hardware bitmaps
-        val longest = max(info.size.width, info.size.height)
-        if (longest > MAX_SIDE) {
-            val s = MAX_SIDE.toFloat() / longest
-            decoder.setTargetSize((info.size.width * s).toInt(), (info.size.height * s).toInt())
-        }
-    }
 }

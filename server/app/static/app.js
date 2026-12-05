@@ -38,8 +38,11 @@ function render() {
     <tr data-id="${it.id}" class="${it.duplicate ? 'dup' : ''}">
       <td><input type="checkbox" class="sel" ${selected.has(it.id) ? 'checked' : ''}></td>
       <td>${it.id} ${it.duplicate ? '<span class="dup">DUP</span>' : ''}</td>
+      <td>${(it.photos || []).map((pid) => `<a href="/photos/${pid}" target="_blank"><img class="label" loading="lazy" src="/photos/${pid}/thumb"></a>`).join('')}</td>
       <td>${esc(it.created_at.slice(0, 16).replace('T', ' '))}</td>
       <td>${it.batch_id ?? ''}</td>
+      <td class="small">${esc(it.project)}</td>
+      <td class="small">${esc(it.room)}</td>
       ${['location', 'model', 'part_number', 'serial', 'mac', 'upc'].map((f) => `<td contenteditable data-f="${f}">${esc(it[f])}</td>`).join('')}
       <td class="other">${(it.other || []).map((o) => esc(`${o.label || o.kind || 'code'}: ${o.value}`)).join('<br>')}</td>
       <td contenteditable data-f="notes">${esc(it.notes)}</td>

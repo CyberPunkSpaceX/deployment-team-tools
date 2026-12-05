@@ -3,6 +3,9 @@ package ca.cyberpunkx.mbs.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
+import java.io.File
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -46,5 +49,74 @@ object Api {
                 duplicates = o.optJSONObject("duplicates")?.length() ?: 0,
             )
         }
+    }
+
+    private fun authed(s: Settings, path: String) =
+        Request.Builder().url("${s.serverUrl}$path").header("Authorization", "Bearer ${s.token}")
+
+    private fun <T> call(req: Request, parse: (String) -> T): T =
+        client.newCall(req).execute().use { r ->
+            val body = r.body?.string() ?: ""
+            if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.")
+            if (!r.isSuccessful) {
+                val detail = runCatching { JSONObject(body).optString("detail") }.getOrNull()
+                throw ApiException(detail?.takeIf { it.isNotBlank() } ?: "HTTP ${r.code}")
+            }
+            parse(body)
+        }
+
+    /** Raw JSON of /api/v1/tree, so it can be cached as-is for offline use. */
+    suspend fun tree(s: Settings): String = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/tree").build()) { it }
+    }
+
+    /** kind = clients | sites | projects | rooms. Returns the new id. */
+    suspend fun create(s: Settings, kind: String, name: String, parentId: Long?): Long = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("name", name)
+        if (parentId != null) o.put("parent_id", parentId)
+        call(authed(s, "/api/v1/$kind").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it).getLong("id") }
+    }
+
+    /** Returns the server's file name, e.g. "Acme - HQ - Refresh - IDF 1 - Before - 003.jpg". */
+    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long): String =
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder().setType(MultipartBody.FORM)
+                .addFormDataPart("file", file.name, file.asRequestBody("image/jpeg".toMediaType()))
+                .addFormDataPart("phase", phase)
+                .addFormDataPart("source", s.deviceName)
+                .addFormDataPart("taken_at", java.time.Instant.ofEpochMilli(taken).toString())
+                .apply {
+                    if (projectId > 0) addFormDataPart("project_id", projectId.toString())
+                    if (roomId > 0) addFormDataPart("room_id", roomId.toString())
+                    if (batchId > 0) addFormDataPart("batch_id", batchId.toString())
+                }.build()
+            call(authed(s, "/api/v1/photos").post(body).build()) { JSONObject(it).optString("filename") }
+        }
+
+    /** Count of photos per "roomId:phase" for the project screen. */
+    suspend fun photoCounts(s: Settings, projectId: Long): Map<String, Int> = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/projects/$projectId/photos").build()) { body ->
+            val arr = JSONObject(body).getJSONArray("photos")
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+                .groupingBy { "${it.optLong("room_id")}:${it.optString("phase")}" }.eachCount()
+        }
+    }
+
+    suspend fun notes(s: Settings, projectId: Long): List<JSONObject> = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/projects/$projectId/notes").build()) { body ->
+            val a = JSONObject(body).getJSONArray("notes")
+            (0 until a.length()).map { a.getJSONObject(it) }
+        }
+    }
+
+    /** Create (id = 0) or update a note. */
+    suspend fun saveNote(s: Settings, n: JSONObject) = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("text", n.getString("text")).put("source", n.optString("source"))
+            .put("project_id", n.getLong("project_id"))
+        if (n.optLong("room_id") > 0) o.put("room_id", n.getLong("room_id"))
+        val id = n.optLong("server_id")
+        val req = if (id > 0) authed(s, "/api/v1/notes/$id").patch(o.toString().toRequestBody(JSON))
+        else authed(s, "/api/v1/notes").post(o.toString().toRequestBody(JSON))
+        call(req.build()) { }
     }
 }

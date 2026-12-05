@@ -51,12 +51,12 @@ jobs:
           VERSION_NAME="1.0.${{ github.run_number }}"
           echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           ./gradlew --no-daemon assembleRelease -PversionCode=$VERSION_CODE -PversionName=$VERSION_NAME
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/MultiBarcodeScanner-$VERSION_NAME.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/DeploymentTeamTools-$VERSION_NAME.apk"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MultiBarcodeScanner-${{ env.VERSION_NAME }}
-          path: MultiBarcodeScanner-*.apk
+          name: DeploymentTeamTools-${{ env.VERSION_NAME }}
+          path: DeploymentTeamTools-*.apk
 
       - name: Publish GitHub release (main only)
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
@@ -64,7 +64,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         working-directory: .
         run: |
-          gh release create "android-v${VERSION_NAME}" MultiBarcodeScanner-*.apk \
-            --title "Multi Barcode Scanner ${VERSION_NAME}" \
+          gh release create "android-v${VERSION_NAME}" DeploymentTeamTools-*.apk \
+            --title "Deployment Team Tools ${VERSION_NAME}" \
             --notes "Android APK built from ${GITHUB_SHA::7}. Download the .apk below on your phone and open it to install." \
             --latest

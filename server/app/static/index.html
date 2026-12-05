@@ -9,6 +9,10 @@
 <body>
 <header>
   <h1>▥ Deployment Team Tools <span class="muted">/ Barcode Scans</span></h1>
+  <nav class="actions">
+    <a class="tab active" href="/">Barcode Scans</a>
+    <a class="tab" href="/sites">Sites &amp; Photos</a>
+  </nav>
   <div class="actions">
     <input id="q" type="search" placeholder="Search serial, MAC, model, location…">
     <select id="batch"><option value="">All batches</option></select>
@@ -25,7 +29,7 @@
   <table id="grid">
     <thead><tr>
       <th><input type="checkbox" id="all"></th>
-      <th>ID</th><th>Scanned</th><th>Batch</th><th>Location</th><th>Model</th><th>Part #</th>
+      <th>ID</th><th>Photo</th><th>Scanned</th><th>Batch</th><th>Client / Site / Project</th><th>Room</th><th>Location</th><th>Model</th><th>Part #</th>
       <th>Serial</th><th>MAC</th><th>UPC</th><th>Other codes</th><th>Notes</th>
     </tr></thead>
     <tbody></tbody>

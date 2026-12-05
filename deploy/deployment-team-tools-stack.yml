@@ -3,6 +3,7 @@
 #
 # - SQLite lives on a LOCAL volume, so the service is pinned to one node.
 # - Admin password comes from a Docker secret:  printf '%s' 'yourpassword' | docker secret create dtt_admin_password -
+# - Create the photo folder first:  mkdir -p /mnt/gluster/deployment-team-tools/photos && chown 1000:1000 /mnt/gluster/deployment-team-tools/photos
 # - The phone API token is generated on first start and shown as a pairing QR in the web UI.
 version: "3.8"
 
@@ -13,10 +14,15 @@ services:
       ADMIN_PASSWORD_FILE: /run/secrets/dtt_admin_password
       PUBLIC_URL: https://tools.cyberpunkx.ca
       COOKIE_SECURE: "1"
+      PHOTOS_DIR: /photos
     secrets:
       - dtt_admin_password
     volumes:
       - dtt_data:/data
+      # Before/after + label photos, in Client/Site/Project/Room folders. On Gluster so every node can read them.
+      - type: bind
+        source: /mnt/gluster/deployment-team-tools/photos
+        target: /photos
     ports:
       - target: 8000
         published: 8089
