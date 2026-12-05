@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Pair this phone · Deployment Team Tools</title><link rel="stylesheet" href="/static/style.css"></head>
+<body class="login">
+  <div class="card" style="width:auto;max-width:440px">
+    <h2>📱 Pair this phone</h2>
+    <div id="ok" hidden>
+      <p>You scanned a pairing code with the regular camera. Close, but no cigar: it belongs in the
+        <b>Deployment Team Tools</b> app.</p>
+      <p><a class="btn" id="open" href="#">Open in the app and pair</a></p>
+      <p class="small muted">The app asks "Pair this phone?" first. Tap <b>Pair</b>.</p>
+      <h3>Nothing happened?</h3>
+      <ol class="small">
+        <li>The app isn't installed yet. Install the APK first (see the install guide in the repo,
+          <code>docs/INSTALL-ANDROID.md</code>), then scan this code again.</li>
+        <li>Or open the app yourself: <b>⚙ Settings → 📷 Scan pairing QR</b> and scan the code on the computer screen.</li>
+      </ol>
+    </div>
+    <p id="bad" class="muted" hidden>This pairing link is incomplete. Create a new QR in the web app with <b>📱 Pair my phone</b>.</p>
+    <p class="small"><a href="/">Back to Deployment Team Tools</a></p>
+  </div>
+<script>
+  const token = location.hash.slice(1);
+  const base = location.origin + location.pathname.replace(/\/pair-phone\/?$/, '');
+  if (token) {
+    document.getElementById('open').href = 'dtt://pair?url=' + encodeURIComponent(base) + '&token=' + encodeURIComponent(token);
+    document.getElementById('ok').hidden = false;
+    history.replaceState(null, '', location.pathname); // keep the secret out of history/bookmarks
+  } else document.getElementById('bad').hidden = false;
+</script>
+</body></html>

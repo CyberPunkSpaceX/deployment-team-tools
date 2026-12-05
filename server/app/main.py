@@ -12,7 +12,7 @@ import secrets
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import qrcode
 import qrcode.image.svg
@@ -201,6 +201,13 @@ def admin_page(request: Request):
 @app.get("/sites")
 def old_sites_page():
     return RedirectResponse("/", 303)
+
+
+@app.get("/pair-phone", response_class=HTMLResponse)
+def pair_phone_page():
+    """Landing page for a pairing QR scanned with a normal camera app. The token sits in the #fragment,
+    so it never reaches the server or proxy logs; the page turns it into an "Open in app" link."""
+    return FileResponse(STATIC / "pair-phone.html")
 
 
 @app.get("/login", response_class=HTMLResponse)
@@ -440,11 +447,13 @@ def pair(req: PairReq, request: Request, p: Principal = Depends(web_user)):
     if not auth.user(uid):
         raise HTTPException(404, "No such user")
     dev, token = auth.pair_device(uid, req.name)
-    payload = json.dumps({"mbs": 1, "url": _server_url(request), "token": token})
+    # An https link (not raw JSON) so a normal camera app opens a helpful page instead of gibberish.
+    payload = f"{_server_url(request)}/pair-phone#{token}"
     img = qrcode.make(payload, image_factory=qrcode.image.svg.SvgPathImage, box_size=10, border=2)
     buf = io.BytesIO()
     img.save(buf)
-    return {"device": dev, "url": _server_url(request), "svg": buf.getvalue().decode()}
+    app_link = "dtt://pair?" + urlencode({"url": _server_url(request), "token": token})
+    return {"device": dev, "url": _server_url(request), "svg": buf.getvalue().decode(), "app_link": app_link}
 
 
 @app.get("/api/devices")
