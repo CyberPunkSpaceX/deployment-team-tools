@@ -1,6 +1,8 @@
 package ca.cyberpunkx.mbs.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +20,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,6 +63,16 @@ fun PhotosScreen(vm: AppViewModel) {
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
         if (uris.isNotEmpty()) vm.addSiteUris(uris)
     }
+    val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        if (said.isNotBlank()) vm.photoNote = listOf(vm.photoNote.trim(), said).filter { it.isNotBlank() }.joinToString(" ")
+    }
+    fun speak() {
+        val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Say the note for this photo")
+        runCatching { dictate.launch(i) }.onFailure { vm.toast("No speech recognizer on this phone. Use the mic on the keyboard instead.") }
+    }
     fun shoot() {
         val u = newShotUri()
         pendingUri = u.toString()
@@ -88,6 +102,18 @@ fun PhotosScreen(vm: AppViewModel) {
                     if (vm.lastUploaded.isNotBlank()) Text("Last upload: ${vm.lastUploaded}", style = MaterialTheme.typography.bodySmall)
                 }
             }
+        }
+
+        OutlinedTextField(
+            value = vm.photoNote, onValueChange = { vm.photoNote = it.take(2000) },
+            label = { Text("📌 Note for the next photo (optional)") },
+            placeholder = { Text("e.g. Rack is full, no room for the new switch") },
+            modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { speak() }) { Text("🎤 Dictate") }
+            if (vm.photoNote.isNotBlank()) TextButton(onClick = { vm.photoNote = "" }) { Text("Clear") }
+            Text(" It sticks to the next photo, then clears. Shows on the client report.", style = MaterialTheme.typography.bodySmall)
         }
 
         Button(onClick = { shoot() }, enabled = ready && !vm.busy, modifier = Modifier.fillMaxWidth().height(64.dp)) {

@@ -13,8 +13,11 @@ def _imgs(photos: list[dict], src=_web_src) -> str:
     out = []
     for p in photos:
         u = src(p)
-        out.append(f'<a href="{u}" target="_blank"><img loading="lazy" src="{u}" '
-                   f'alt="{escape(p["filename"])}" title="{escape(p["filename"])}"></a>')
+        cap = (p.get("note") or "").strip()
+        img = (f'<a href="{u}" target="_blank"><img loading="lazy" src="{u}" '
+               f'alt="{escape(p["filename"])}" title="{escape(p["filename"])}"></a>')
+        out.append(f'<figure class="ph">{img}<figcaption>📌 {escape(cap)}</figcaption></figure>' if cap
+                   else f'<figure class="ph">{img}</figure>')
     return "".join(out)
 
 
@@ -78,6 +81,9 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
  .ba {{ display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }}
  .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; }}
  .grid img {{ width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 6px; border: 1px solid #e5e7eb; }}
+ .grid figure.ph {{ margin: 0; }}
+ .grid figcaption {{ margin-top: 4px; padding: 6px 8px; background: #fef3c7; border-left: 4px solid #f59e0b; border-radius: 4px;
+   font-size: 13px; line-height: 1.35; color: #78350f; break-inside: avoid; }}
  .none {{ color: #9ca3af; font-style: italic; }}
  table {{ border-collapse: collapse; font-size: 12px; }} td, th {{ border: 1px solid #e5e7eb; padding: 3px 8px; text-align: left; font-family: ui-monospace, monospace; }}
  ul.notes {{ margin: 4px 0; padding-left: 18px; white-space: pre-wrap; }}

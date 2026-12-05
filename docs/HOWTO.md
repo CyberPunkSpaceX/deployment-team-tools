@@ -72,8 +72,12 @@ the lot.
 2. Click **＋ Before** / **＋ After** to pick photos, or just **drag photos onto the cell**.
 3. Files are filed into `Client/Site/Project/Room/` and renamed like
    `Sample Co (demo) - Head Office - 2026-12 Wi-Fi refresh - IDF 2 - Before - 001.jpg`. No more `IMG_4471.jpg`.
-4. **＋ Room** adds a room to the site (every project at that site reuses it).
-5. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
+4. **📌 Photo notes:** click **✎ note** under any photo to caption it ("Rack is full, no free U").
+   The note shows as a yellow 📌 callout right under that photo in the client report. On the phone,
+   type (or **🎤 Dictate**) the note in **📌 Note for the next photo** before you shoot; it sticks to that
+   photo and then clears. Empty the note to remove it.
+5. **＋ Room** adds a room to the site (every project at that site reuses it).
+6. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
    **✓ Mark done**.
 
 ### Project view: scans
@@ -170,6 +174,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | See everything at a site | Home → client → site → 🌐 Global |
 | Export scans to Excel | Project or Global → ⬇ Excel |
 | Give the client a before/after report | Project → 📄 Client report |
+| Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |
 | Pair a phone | 📱 Pair my phone |
 | Kill a lost phone | 🛠 Admin portal → Paired phones → Revoke |

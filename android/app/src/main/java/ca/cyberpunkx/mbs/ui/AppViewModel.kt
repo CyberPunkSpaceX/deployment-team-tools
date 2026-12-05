@@ -87,6 +87,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .putString("recent_uploads", org.json.JSONArray(recentUploads.toList()).toString()).apply()
     }
     var phase by mutableStateOf("before")
+    /** Caption for the next photo(s): "Rack is full" etc. Shows on the client report. */
+    var photoNote by mutableStateOf("")
 
     init { refreshOutboxCount() }
 
@@ -243,7 +245,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (p.optString("phase") == "label" && p.optLong("batch_id") == 0L) continue // batch not sent yet
                 try {
                     lastUploaded = Api.uploadPhoto(settings, File(p.optString("file")), p.optString("phase"),
-                        p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"))
+                        p.optLong("project_id"), p.optLong("room_id"), p.optLong("batch_id"), p.optLong("taken"), p.optString("note"))
                     photoOutbox.remove(p.optString("id"))
                     pics++
                     logUpload("📷 " + lastUploaded.ifBlank { p.optString("phase") + " photo" })
@@ -346,7 +348,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun addSitePhotos(files: List<File>) {
         val s = selection
         if (s.projectId <= 0) { toast("Pick a client, site and project first"); files.forEach { it.delete() }; return }
-        files.forEach { photoOutbox.add(it, phase, s.projectId, s.roomId) }
+        val note = photoNote.trim()
+        files.forEach { photoOutbox.add(it, phase, s.projectId, s.roomId, note = note) }
+        if (note.isNotEmpty() && files.isNotEmpty()) { photoNote = ""; toast("📌 Note attached to ${files.size} photo(s)") }
         refreshOutboxCount()
         sync(announce = true)
     }

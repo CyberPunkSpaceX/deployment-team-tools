@@ -631,6 +631,19 @@ def delete_photo(photo_id: int, p: Principal = Depends(web_user)):
     return {"ok": True}
 
 
+class PhotoNote(BaseModel):
+    note: str = Field("", max_length=2000)
+
+
+@app.patch("/api/photos/{photo_id}")
+def photo_note(photo_id: int, body: PhotoNote, p: Principal = Depends(current)):
+    """Caption a photo ("rack 3 is full, needs a second PDU"); shows under it in the client report."""
+    _photo_file(p, photo_id)
+    with db.lock, db.conn:
+        db.conn.execute("UPDATE photos SET note = ? WHERE id = ?", (body.note.strip(), photo_id))
+    return {"ok": True, "note": body.note.strip()}
+
+
 @app.get("/photos/{photo_id}")
 def photo_full(photo_id: int, download: int = 0, p: Principal = Depends(current)):
     ph, path = _photo_file(p, photo_id)

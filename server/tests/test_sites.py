@@ -107,3 +107,24 @@ def test_notes_crud_and_report():
     rep = c.get(f"/projects/{proj['id']}/report").text
     assert "Stapler found" in rep and "Basement" in rep
     assert c.delete(f"/api/v1/notes/{nid}").status_code == 200
+
+
+def test_photo_note_from_phone_and_web_shows_in_report():
+    cl = c.post("/api/v1/clients", json={"name": "Notes Inc"}, headers=H()).json()
+    site = c.post("/api/v1/sites", json={"name": "DC", "parent_id": cl["id"]}, headers=H()).json()
+    proj = c.post("/api/v1/projects", json={"name": "Rack swap", "parent_id": site["id"]}, headers=H()).json()
+    room = c.post("/api/v1/rooms", json={"name": "Cage 7", "parent_id": site["id"]}, headers=H()).json()
+    # phone sends a caption with the photo
+    r = up("before", project_id=proj["id"], room_id=room["id"], note="Rack is full, no free U").json()
+    c.post("/login", data={"username": "admin", "password": PW})
+    ph = c.get(f"/api/v1/projects/{proj['id']}/photos").json()["photos"]
+    assert ph[0]["note"] == "Rack is full, no free U"
+    rep = c.get(f"/projects/{proj['id']}/report").text
+    assert "<figcaption" in rep and "Rack is full, no free U" in rep
+    # web edits it, then clears it
+    assert c.patch(f"/api/photos/{r['id']}", json={"note": "  Needs a 2nd PDU <b>now</b> "}).json()["note"] == "Needs a 2nd PDU <b>now</b>"
+    rep = c.get(f"/projects/{proj['id']}/report").text
+    assert "Needs a 2nd PDU &lt;b&gt;now&lt;/b&gt;" in rep  # escaped, no HTML injection
+    c.patch(f"/api/photos/{r['id']}", json={"note": ""})
+    assert "<figcaption" not in c.get(f"/projects/{proj['id']}/report").text
+    assert c.patch("/api/photos/999999", json={"note": "x"}).status_code == 404

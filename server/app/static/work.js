@@ -46,7 +46,9 @@ async function photosPane() {
     const list = photos.filter((ph) => ph.phase === phase && ph.room_id === rid);
     return `<div class="drop" data-room="${rid ?? ''}" data-phase="${phase}">
       <div class="thumbs">${list.map((ph) => `<figure><a href="/photos/${ph.id}" target="_blank"><img loading="lazy" src="/photos/${ph.id}/thumb" title="${esc(ph.filename)}"></a>
-        <figcaption>${esc(ph.filename)} <a class="del" data-photo="${ph.id}" title="Delete">✕</a></figcaption></figure>`).join('')}</div>
+        ${ph.note ? `<div class="phnote">📌 ${esc(ph.note)}</div>` : ''}
+        <figcaption>${esc(ph.filename)} <a class="cap" data-cap="${ph.id}" title="${ph.note ? 'Edit note' : 'Add a note for the client report'}">✎ note</a>
+          <a class="del" data-photo="${ph.id}" title="Delete">✕</a></figcaption></figure>`).join('')}</div>
       <button class="secondary small" data-upload>＋ ${phase === 'before' ? 'Before' : 'After'}</button></div>`;
   };
   $('#pane').innerHTML = `
@@ -60,6 +62,13 @@ async function photosPane() {
     const n = prompt('Room / location name'); if (!n) return;
     try { await post('/api/v1/rooms', { name: n, parent_id: SITE.id }); await reload(); } catch (e) { alert(e.message); }
   };
+  $$('.cap', $('#pane')).forEach((a) => a.onclick = async (e) => {
+    e.preventDefault();
+    const ph = photos.find((x) => x.id === +a.dataset.cap);
+    const n = prompt('Note for this photo (shows under it in the client report). Empty = remove.', ph?.note || '');
+    if (n === null) return;
+    await patch(`/api/photos/${a.dataset.cap}`, { note: n }); photosPane();
+  });
   $$('.del', $('#pane')).forEach((a) => a.onclick = async (e) => {
     e.preventDefault();
     if (!confirm('Delete this photo? (It moves to the _Deleted folder on the server, just in case.)')) return;

@@ -104,7 +104,7 @@ object Api {
     }
 
     /** Returns the server's file name, e.g. "Acme - HQ - Refresh - IDF 1 - Before - 003.jpg". */
-    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long): String =
+    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long, note: String = ""): String =
         withContext(Dispatchers.IO) {
             val body = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("file", file.name, file.asRequestBody("image/jpeg".toMediaType()))
@@ -115,6 +115,7 @@ object Api {
                     if (projectId > 0) addFormDataPart("project_id", projectId.toString())
                     if (roomId > 0) addFormDataPart("room_id", roomId.toString())
                     if (batchId > 0) addFormDataPart("batch_id", batchId.toString())
+                    if (note.isNotBlank()) addFormDataPart("note", note.trim())
                 }.build()
             call(authed(s, "/api/v1/photos").post(body).build()) { JSONObject(it).optString("filename") }
         }
