@@ -72,6 +72,7 @@ async function scansTable(el, params = {}, { title = '' } = {}) {
       <div class="actions">
         <input class="q" type="search" placeholder="Search serial, MAC, model…">
         <button class="exp">⬇ Export Excel</button>
+        <button class="secondary lbl" title="Print labels for the selected rows (or all rows shown)">🏷 Labels</button>
         ${params.project_id ? '<button class="secondary addrow">＋ Add row</button>' : ''}
         <button class="danger del" disabled>🗑 Delete selected</button>
       </div></div>
@@ -115,6 +116,7 @@ async function scansTable(el, params = {}, { title = '' } = {}) {
     const id = +e.target.closest('tr').dataset.id; e.target.checked ? selected.add(id) : selected.delete(id);
     $('.del', el).disabled = selected.size === 0;
   });
+  $('.lbl', el).onclick = () => labelDialog({ ...params, q: $('.q', el).value }, [...selected], items.length);
   $('.all', el).onchange = (e) => { selected.clear(); if (e.target.checked) items.forEach((i) => selected.add(i.id)); load(); };
   $('.del', el).onclick = async () => {
     if (!confirm(`Delete ${selected.size} row(s)? Permanent, like most bad decisions.`)) return;
@@ -125,4 +127,31 @@ async function scansTable(el, params = {}, { title = '' } = {}) {
   let t; $('.q', el).addEventListener('input', () => { clearTimeout(t); t = setTimeout(load, 250); });
   await load();
   return load;
+}
+
+// ---------------------------------------------------------------- label printing
+async function labelDialog(params, ids, total) {
+  const { layouts } = await api('/api/labels/layouts');
+  let d = $('#lblDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'lblDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<h3>🏷 Print ${ids.length || total} label(s)${ids.length ? ' (selected rows)' : ' (all rows)'}</h3>
+    <div class="signform">
+      <label>Label stock <select id="lblLayout">${layouts.map((l) => `<option value="${l.id}">${esc(l.name)}</option>`).join('')}</select></label>
+      <label>Top line (optional) <input id="lblHeader" maxlength="60" placeholder="e.g. client name or asset tag prefix"></label>
+      <label>Skip labels already used on the first sheet <input id="lblSkip" type="number" min="0" max="29" value="0"></label>
+      <label class="inline"><input type="checkbox" id="lblQr" checked> QR code (serial + MAC + model)</label>
+      <label class="inline"><input type="checkbox" id="lblOutline"> Draw outlines (test print on plain paper first)</label>
+    </div>
+    <p class="muted small">Print at <b>100% / actual size</b>, not "fit to page". Room shows on each label when the scan has one.</p>
+    <div class="actions"><button id="lblGo">Open PDF</button><form method="dialog"><button class="secondary">Close</button></form></div>`;
+  d.showModal();
+  $('#lblGo').onclick = () => {
+    const q = new URLSearchParams({ layout: $('#lblLayout').value, header: $('#lblHeader').value, skip: $('#lblSkip').value || 0,
+      qr: $('#lblQr').checked ? 1 : 0, outline: $('#lblOutline').checked ? 1 : 0 });
+    if (ids.length) q.set('ids', ids.join(','));
+    if (params.project_id) q.set('project_id', params.project_id);
+    if (params.site_id) q.set('site_id', params.site_id);
+    if (params.q && !ids.length) q.set('q', params.q);
+    window.open('/labels.pdf?' + q.toString(), '_blank');
+  };
 }
