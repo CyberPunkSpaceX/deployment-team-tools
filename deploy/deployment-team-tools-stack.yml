@@ -14,12 +14,25 @@ services:
       PUBLIC_URL: https://tools.cyberpunkx.ca
       COOKIE_SECURE: "1"
       PHOTOS_DIR: /photos
+      # NetBox / ITFlow push reads the existing credential files in place (read-only mounts below):
+      # nothing is copied into the image, the DB or the repo.
+      NETBOX_TOKEN_FILE: /run/keys/netbox-token
+      ITFLOW_KEY_FILE: /run/keys/itflow-api-key
     volumes:
       - dtt_data:/data
       # Before/after + label photos, in Client/Site/Project/Room folders. On Gluster so every node can read them.
       - type: bind
         source: /mnt/gluster/deployment-team-tools/photos
         target: /photos
+      # Credential files on SWARM-01 (the app runs as uid 1000 and must be able to read them).
+      - type: bind
+        source: /home/claude/projects/netbox-token
+        target: /run/keys/netbox-token
+        read_only: true
+      - type: bind
+        source: /home/claude/projects/itflow-api-key
+        target: /run/keys/itflow-api-key
+        read_only: true
     ports:
       - target: 8000
         published: 8094
