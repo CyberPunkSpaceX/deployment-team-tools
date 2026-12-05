@@ -1,5 +1,10 @@
 package ca.cyberpunkx.mbs.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.remember
+import androidx.compose.material3.AlertDialog
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -73,13 +78,14 @@ fun TasksScreen(vm: AppViewModel) {
         takeProof.launch(u)
     }
 
-    LaunchedEffect(vm.selection.projectId) { vm.loadTasks() }
+    LaunchedEffect(vm.selection.projectId) { vm.loadTasks(); vm.loadTime() }
     val ready = vm.selection.projectId > 0
     val roomNames = vm.selection.site(vm.tree)?.rooms?.associate { it.id to it.name }.orEmpty()
     val today = LocalDate.now().toString()
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SitePicker(vm)
+        TimeCard(vm)
         OutlinedTextField(value = title, onValueChange = { title = it.take(300) }, singleLine = true,
             label = { Text("New task" + (vm.selection.room(vm.tree)?.let { " in ${it.name}" } ?: "")) },
             placeholder = { Text("e.g. Mount AP in Room 101") }, modifier = Modifier.fillMaxWidth())
@@ -144,4 +150,70 @@ private fun TaskCard(t: JSONObject, rooms: Map<Long, String>, today: String, vm:
             if (!done) TextButton(onClick = { proof(t) }) { Text("📷 Done\n+ photo") }
         }
     }
+}
+
+
+/** Start/stop for on-site and travel time. One timer per person; starting another stops the first. */
+@Composable
+private fun TimeCard(vm: AppViewModel) {
+    var askKm by remember { mutableStateOf(false) }
+    var askOdo by remember { mutableStateOf<String?>(null) }   // kind waiting for an odometer answer
+    var km by remember { mutableStateOf("") }
+    var odo by remember { mutableStateOf("") }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(vm.timer) { while (vm.timer != null) { nowMs = System.currentTimeMillis(); delay(15_000) } }
+
+    val t = vm.timer
+    val pid = vm.selection.projectId
+    fun hm(m: Int) = "${m / 60}h ${"%02d".format(m % 60)}m"
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            vm.timeTotals?.let {
+                Text("⏱ This project: ${hm(it.optInt("work_minutes"))} on site · ${hm(it.optInt("travel_minutes"))} travel · ${it.optDouble("km", 0.0)} km",
+                    style = MaterialTheme.typography.labelMedium)
+            }
+            if (t != null) {
+                val started = runCatching { java.time.OffsetDateTime.parse(t.optString("started_at")).toInstant().toEpochMilli() }.getOrNull()
+                val mins = if (started != null) ((nowMs - started) / 60_000).toInt() else t.optInt("minutes")
+                val here = t.optLong("project_id") == pid
+                Text((if (t.optString("kind") == "travel") "🚗 Travelling " else "🛠 On site ") + "for ${hm(mins)}" +
+                    if (!here) " on ${t.optString("project")}" else "", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { if (t.optString("kind") == "travel") askKm = true else vm.stopTimer(null, null) }) { Text("⏹ Stop") }
+                    if (!here && pid > 0) OutlinedButton(onClick = { vm.startTimer("work", null) }) { Text("Switch to this project") }
+                }
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { vm.startTimer("work", null) }, enabled = pid > 0) { Text("▶ On site") }
+                    OutlinedButton(onClick = { odo = ""; askOdo = "travel" }, enabled = pid > 0) { Text("🚗 Travel") }
+                }
+            }
+        }
+    }
+    if (askOdo != null) AlertDialog(
+        onDismissRequest = { askOdo = null },
+        title = { Text("Start travel") },
+        text = {
+            OutlinedTextField(odo, { odo = it }, label = { Text("Odometer now (optional)") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        },
+        confirmButton = { TextButton(onClick = { vm.startTimer("travel", odo.toDoubleOrNull()); askOdo = null }) { Text("Start") } },
+        dismissButton = { TextButton(onClick = { askOdo = null }) { Text("Cancel") } },
+    )
+    if (askKm) AlertDialog(
+        onDismissRequest = { askKm = false },
+        title = { Text("Arrived. How far?") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(km, { km = it }, label = { Text("Km driven") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                OutlinedTextField(odo, { odo = it }, label = { Text("…or odometer now") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.stopTimer(km.toDoubleOrNull(), odo.toDoubleOrNull()); askKm = false; km = ""; odo = "" }) { Text("Stop timer") }
+        },
+        dismissButton = { TextButton(onClick = { askKm = false }) { Text("Keep driving") } },
+    )
 }

@@ -19,8 +19,9 @@ async function show() {
   const tab = location.hash.slice(1) || (PROJECT ? 'tasks' : 'projects');
   if (PROJECT) {
     const n = PROJECT.open_tasks || 0;
-    tabs([['tasks', `✅ Tasks & notes${n ? ` (${n} open)` : ''}`], ['photos', '📷 Rooms & photos'], ['scans', '▥ Scans'], ['notes', '📝 All notes']], tab);
+    tabs([['tasks', `✅ Tasks & notes${n ? ` (${n} open)` : ''}`], ['photos', '📷 Rooms & photos'], ['scans', '▥ Scans'], ['time', '⏱ Time & travel'], ['notes', '📝 All notes']], tab);
     if (tab === 'scans') return scansTable($('#pane'), { project_id: PID });
+    if (tab === 'time') return timePane();
     if (tab === 'notes') return notesPane(PID);
     if (tab === 'photos') return photosPane();
     return tasksPane();
@@ -186,6 +187,74 @@ async function tasksPane() {
     const text = $('#quickNote').value.trim(); if (!text) return;
     try { await post('/api/v1/notes', { text, project_id: PID, room_id: null, source: 'web' }); show(); } catch (err) { alert(err.message); }
   };
+}
+
+// ---------------------------------------------------------------- time on site + travel
+const localDay = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const hm = (m) => `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`;
+let timeTick = null;
+async function timePane() {
+  clearInterval(timeTick);
+  const [{ entries, totals }, { running }] = await Promise.all([api(`/api/v1/projects/${PID}/time`), api('/api/v1/me/timer')]);
+  const mine = running && running.project_id === PID ? running : null;
+  const elsewhere = running && !mine ? running : null;
+  const clock = (e) => `<span class="clock" data-start="${esc(e.started_at)}">${hm(e.minutes)}</span>`;
+  $('#pane').innerHTML = `
+    <div class="tbox">
+      <div><b>${hm(totals.work_minutes)}</b><span>on site</span></div>
+      <div><b>${hm(totals.travel_minutes)}</b><span>travel</span></div>
+      <div><b>${totals.km} km</b><span>driven</span></div>
+      <a class="btn secondary" href="/projects/${PID}/time.xlsx">⬇ Timesheet Excel</a>
+    </div>
+    <div class="timer">
+      ${mine ? `<div class="running">${mine.kind === 'travel' ? '🚗 Travelling' : '🛠 On site'} for ${clock(mine)}
+          ${mine.kind === 'travel' ? `<input id="odoEnd" type="number" step="0.1" placeholder="Odometer now${mine.odo_start != null ? ` (start ${mine.odo_start})` : ''}">
+          <input id="kmStop" type="number" step="0.1" placeholder="…or km driven">` : ''}
+          <button class="danger" id="stop">⏹ Stop</button></div>`
+        : `${elsewhere ? `<p class="muted small">⏱ Your timer is running on <b>${esc(elsewhere.project || 'another project')}</b>. Starting here stops that one.</p>` : ''}
+          <button id="startWork">▶ Start on-site timer</button>
+          <button class="secondary" id="startTravel">🚗 Start travel timer</button>
+          <input id="odoStart" type="number" step="0.1" placeholder="Odometer (optional)">`}
+    </div>
+    <details class="manual"><summary>＋ Add time or km by hand</summary>
+      <form id="addTime" class="taskform">
+        <select name="kind"><option value="work">On site</option><option value="travel">Travel</option></select>
+        <input name="day" type="date" value="${localDay()}">
+        <input name="hours" type="number" min="0" max="24" step="0.25" placeholder="Hours, e.g. 1.5">
+        <input name="km" type="number" min="0" step="0.1" placeholder="Km">
+        <input name="note" placeholder="Note (optional)" maxlength="1000">
+        <button>Add</button></form></details>
+    <table class="tpl"><thead><tr><th>Date</th><th>Type</th><th>Who</th><th>Time</th><th>Km</th><th>Note</th><th></th></tr></thead><tbody>
+    ${entries.map((e) => `<tr><td>${esc(e.day)}</td><td>${e.kind === 'travel' ? '🚗 Travel' : '🛠 On site'}</td><td>${esc(e.username)}</td>
+      <td>${e.running ? clock(e) + ' ⏱' : hm(e.minutes)}</td><td>${e.km || ''}</td><td>${esc(e.note)}</td>
+      <td class="nowrap">${e.running ? '' : `<a class="tedit" data-id="${e.id}">edit</a>`} <a class="del" data-del="${e.id}">delete</a></td></tr>`).join('')
+      || '<tr><td colspan="7" class="muted">No time logged yet. The meter is not running, for once.</td></tr>'}</tbody></table>
+    <p class="muted small">One timer per person: starting a new one stops the old. Totals also appear in the 📄 Client report (there's a link there to hide them).</p>`;
+  timeTick = setInterval(() => $$('.clock').forEach((c) => { c.textContent = hm(Math.round((Date.now() - Date.parse(c.dataset.start)) / 60000)); }), 15000);
+  const num = (id) => ($(id)?.value ? +$(id).value : null);
+  const start = async (kind) => {
+    try { await post(`/api/v1/projects/${PID}/timer`, { kind, day: localDay(), odo_start: num('#odoStart') }); timePane(); } catch (e) { alert(e.message); }
+  };
+  if ($('#startWork')) { $('#startWork').onclick = () => start('work'); $('#startTravel').onclick = () => start('travel'); }
+  if ($('#stop')) $('#stop').onclick = async () => {
+    try { await post(`/api/v1/time/${mine.id}/stop`, { odo_end: num('#odoEnd'), km: num('#kmStop') }); timePane(); } catch (e) { alert(e.message); }
+  };
+  $('#addTime').onsubmit = async (ev) => {
+    ev.preventDefault(); const f = new FormData(ev.target);
+    try {
+      await post('/api/v1/time', { project_id: PID, kind: f.get('kind'), day: f.get('day'), minutes: Math.round((+f.get('hours') || 0) * 60),
+        km: +f.get('km') || 0, note: f.get('note') });
+      timePane();
+    } catch (e) { alert(e.message); }
+  };
+  $$('[data-del]').forEach((a) => a.onclick = async () => { if (confirm('Delete this time entry?')) { await api(`/api/v1/time/${a.dataset.del}`, { method: 'DELETE' }); timePane(); } });
+  $$('.tedit[data-id]').forEach((a) => a.onclick = async () => {
+    const e = entries.find((x) => x.id === +a.dataset.id);
+    const h = prompt('Hours', (e.minutes / 60).toFixed(2)); if (h === null) return;
+    const km = prompt('Km', e.km || 0); if (km === null) return;
+    const note = prompt('Note', e.note); if (note === null) return;
+    try { await patch(`/api/v1/time/${e.id}`, { minutes: Math.round(+h * 60), km: +km || 0, note }); timePane(); } catch (err) { alert(err.message); }
+  });
 }
 
 $('#fileInput').addEventListener('change', (e) => { if (uploadTarget) upload(uploadTarget, e.target.files); e.target.value = ''; });

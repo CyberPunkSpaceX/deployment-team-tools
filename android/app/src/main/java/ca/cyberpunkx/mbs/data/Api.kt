@@ -164,6 +164,28 @@ object Api {
         call(authed(s, "/api/v1/projects/$projectId/apply-template").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
+    /** {running: entry|null}: this user's timer on any project. */
+    suspend fun myTimer(s: Settings): JSONObject? = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/me/timer").build()) { JSONObject(it).optJSONObject("running") }
+    }
+
+    suspend fun timeTotals(s: Settings, projectId: Long): JSONObject = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/projects/$projectId/time").build()) { JSONObject(it).getJSONObject("totals") }
+    }
+
+    suspend fun startTimer(s: Settings, projectId: Long, kind: String, odoStart: Double?): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("kind", kind).put("day", java.time.LocalDate.now().toString())
+        if (odoStart != null) o.put("odo_start", odoStart)
+        call(authed(s, "/api/v1/projects/$projectId/timer").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+    }
+
+    suspend fun stopTimer(s: Settings, entryId: Long, km: Double?, odoEnd: Double?): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject()
+        if (km != null) o.put("km", km)
+        if (odoEnd != null) o.put("odo_end", odoEnd)
+        call(authed(s, "/api/v1/time/$entryId/stop").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+    }
+
     suspend fun setTaskDone(s: Settings, taskId: Long, done: Boolean): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject().put("done", done)
         call(authed(s, "/api/v1/tasks/$taskId").patch(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }

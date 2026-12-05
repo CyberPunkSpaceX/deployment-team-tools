@@ -203,6 +203,7 @@ class SharePoint:
             [tuple(r) for r in q("SELECT id, room_id, text, updated_at FROM notes WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT * FROM items WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT id, updated_at FROM tasks WHERE project_id = ? ORDER BY id", (pid,))],
+            [tuple(r) for r in q("SELECT id, updated_at FROM time_entries WHERE project_id = ? ORDER BY id", (pid,))],
         ]
         return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()
 
