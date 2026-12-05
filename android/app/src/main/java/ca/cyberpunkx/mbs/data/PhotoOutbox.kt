@@ -23,13 +23,13 @@ class PhotoOutbox(ctx: Context) {
     }.getOrDefault(emptyList())
 
     @Synchronized
-    fun add(jpeg: File, phase: String, projectId: Long, roomId: Long, batchId: Long = 0, batchLocalId: String = ""): JSONObject {
+    fun add(jpeg: File, phase: String, projectId: Long, roomId: Long, batchId: Long = 0, batchLocalId: String = "", note: String = ""): JSONObject {
         val id = UUID.randomUUID().toString()
         val dest = File(dir, "$id.jpg")
         if (!jpeg.renameTo(dest)) { jpeg.copyTo(dest, overwrite = true); jpeg.delete() }
         val o = JSONObject().put("id", id).put("file", dest.absolutePath).put("phase", phase)
             .put("project_id", projectId).put("room_id", roomId).put("batch_id", batchId)
-            .put("batch_local_id", batchLocalId).put("taken", System.currentTimeMillis())
+            .put("batch_local_id", batchLocalId).put("taken", System.currentTimeMillis()).put("note", note)
         write(all() + o)
         return o
     }

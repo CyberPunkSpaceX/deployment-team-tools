@@ -104,8 +104,13 @@ def load_sample(db, sites, user_id: int) -> dict:
         for phase, tidy in (("before", False), ("after", True)):
             for k in range(2):
                 n += 1
+                note = ""
+                if n == 1:
+                    note = "Rack is full: no free U for the new switch. Recommend a second rack or a cable-management cleanup."
+                elif n == 2:
+                    note = "Patch cables are a crime scene. Unlabelled, unrouted, one is load-bearing."
                 sites.add_photo(_rack(tidy, f"{room['name']} · {phase.upper()}", n), phase, proj["id"], room["id"],
-                                source="Sample phone")
+                                note=note, source="Sample phone")
 
     # Notes
     sites.save_note(None, p1["id"], rooms["IDF 2"]["id"], "Old APs had firmware from the Bronze Age. Replaced all four; ceiling tiles back in place.", "Sample phone")

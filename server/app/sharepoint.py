@@ -199,7 +199,7 @@ class SharePoint:
             self.sites.project_ctx(pid),
             [tuple(r) for r in q("SELECT r.id, r.name FROM rooms r JOIN projects p ON p.site_id = r.site_id WHERE p.id = ?", (pid,))],
             [tuple(r) for r in q("SELECT status FROM projects WHERE id = ?", (pid,))],
-            [tuple(r) for r in q("SELECT id, path FROM photos WHERE project_id = ? ORDER BY id", (pid,))],
+            [tuple(r) for r in q("SELECT id, path, note FROM photos WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT id, room_id, text, updated_at FROM notes WHERE project_id = ? ORDER BY id", (pid,))],
             [tuple(r) for r in q("SELECT * FROM items WHERE project_id = ? ORDER BY id", (pid,))],
         ]
