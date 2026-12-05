@@ -37,6 +37,7 @@ from .sites import Sites, clean
 from .timelog import TimeLog
 from .signoff import SignOffs
 from .labels import LAYOUT_NAMES, build_labels
+from .inventory import SAMPLE_CLIENT, InvError, Inventory
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -1226,6 +1227,7 @@ def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
 
 
 sharepoint = SharePoint(db, sites, PHOTOS_DIR, DATA_DIR / ".sharepoint_client_secret", _project_files)
+inventory = Inventory(db, DATA_DIR)
 if os.environ.get("DTT_SYNC", "1") == "1":
     sharepoint.start()
 
@@ -1269,6 +1271,92 @@ def sp_sync(_: Principal = Depends(admin_user)):
         raise HTTPException(400, "Fill in and enable the SharePoint settings first.")
     sharepoint.sync_now()
     return {"queued": True}
+
+
+# ================================================================ push scans to NetBox / ITFlow
+class InvConfig(BaseModel):
+    netbox_url: str | None = None
+    netbox_role: str | None = None
+    netbox_status: str | None = None
+    netbox_manufacturer: str | None = None
+    netbox_create_types: bool | None = None
+    itflow_url: str | None = None
+    itflow_type: str | None = None
+    itflow_status: str | None = None
+    netbox_token: str | None = Field(None, max_length=500)   # write-only
+    itflow_key: str | None = Field(None, max_length=500)     # write-only
+
+
+class PushReq(BaseModel):
+    project_id: int
+    target: str                       # netbox | itflow
+    ids: list[int] | None = None      # default: every scan in the project
+    netbox_site_id: int | None = None
+    netbox_role_id: int | None = None
+    itflow_client_id: int | None = None
+    itflow_type: str = ""
+    dry_run: bool = True
+
+
+@app.get("/api/admin/inventory")
+def inv_config(_: Principal = Depends(admin_user)):
+    return inventory.public_config()
+
+
+@app.post("/api/admin/inventory")
+def inv_save(c: InvConfig, _: Principal = Depends(admin_user)):
+    data = c.model_dump(exclude={"netbox_token", "itflow_key"})
+    try:
+        return inventory.save_config(data, c.netbox_token, c.itflow_key)
+    except InvError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/admin/inventory/test")
+def inv_test(_: Principal = Depends(admin_user)):
+    return inventory.test()
+
+
+@app.get("/api/inventory/options")
+def inv_options(project_id: int, target: str, p: Principal = Depends(admin_user)):
+    ctx = sites.project_ctx(project_id)
+    if not ctx:
+        raise HTTPException(404, "No such project")
+    try:
+        if target == "netbox":
+            return inventory.netbox_options(ctx["site"])
+        if target == "itflow":
+            return inventory.itflow_options(ctx["client"])
+    except InvError as e:
+        raise HTTPException(502, str(e)) from e
+    raise HTTPException(400, "target must be netbox or itflow")
+
+
+@app.post("/api/inventory/push")
+def inv_push(r: PushReq, p: Principal = Depends(admin_user)):
+    """Preview (dry_run) or push a project's scans. Admins only: this writes to other systems."""
+    ctx = sites.project_ctx(r.project_id)
+    if not ctx:
+        raise HTTPException(404, "No such project")
+    if ctx["client"] == SAMPLE_CLIENT and not r.dry_run:
+        raise HTTPException(400, "That's the fake sample client. It stays out of NetBox and ITFlow.")
+    rows = list(reversed(_query_items(p, None, "", r.project_id, None)))
+    if r.ids:
+        rows = [x for x in rows if x["id"] in set(r.ids)]
+    label = f"{ctx['client']} / {ctx['site']} / {ctx['project']}"
+    try:
+        if r.target == "netbox":
+            plan = inventory.netbox_push(rows, r.netbox_site_id or 0, r.netbox_role_id or 0, label, r.dry_run)
+        elif r.target == "itflow":
+            plan = inventory.itflow_push(rows, r.itflow_client_id or 0, r.itflow_type, label, r.dry_run)
+        else:
+            raise HTTPException(400, "target must be netbox or itflow")
+    except InvError as e:
+        raise HTTPException(502, str(e)) from e
+    counts: dict[str, int] = {}
+    for x in plan:
+        counts[x["action"]] = counts.get(x["action"], 0) + 1
+    return {"rows": plan, "counts": counts, "dry_run": r.dry_run}
 
 
 # ================================================================ generic CRUD (must stay last: catch-all paths)

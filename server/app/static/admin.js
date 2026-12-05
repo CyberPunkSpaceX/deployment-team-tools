@@ -6,7 +6,7 @@ async function show() {
   const tab = location.hash.slice(1) || 'users';
   $$('#tabs .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + tab));
   await loadTree();
-  ({ users, phones, clients, sample, sharepoint, templates, app: phoneApp }[tab] || users)();
+  ({ users, phones, clients, sample, sharepoint, templates, inventory: inventoryTab, app: phoneApp }[tab] || users)();
 }
 
 // ---------------------------------------------------------------- users
@@ -157,6 +157,45 @@ async function templates() {
     const t = list.find((x) => x.id === +b.dataset.del);
     if (confirm(`Delete template "${t.name}"? Projects that used it keep their tasks.`)) { await api(`/api/admin/templates/${t.id}`, { method: 'DELETE' }); show(); }
   });
+}
+
+// ---------------------------------------------------------------- NetBox + ITFlow connection
+async function inventoryTab() {
+  const c = await api('/api/admin/inventory');
+  const tokNote = (has, fromFile) => has ? (fromFile ? '✓ read from the mounted credential file' : '✓ saved (leave blank to keep)') : 'not set';
+  $('#pane').innerHTML = `<div class="card wide"><h3>🔗 NetBox &amp; ITFlow</h3>
+    <p>Send a project's scanned devices to <b>NetBox</b> (as DCIM devices) and/or <b>ITFlow</b> (as client assets).
+       On a project page, admins get <b>🔗 Push to NetBox / ITFlow</b>: it shows a preview first, and matches by serial so nothing gets created twice.</p>
+    <p class="muted small">Tokens are stored on the server only (never shown again here). The sample client is never pushed.</p>
+    <h4>NetBox</h4>
+    <label>URL <input id="nbUrl" value="${esc(c.netbox_url)}" placeholder="http://10.40.45.200:8000"></label>
+    <label>API token <input id="nbTok" type="password" autocomplete="new-password" placeholder="${tokNote(c.netbox_has_token, c.netbox_token_from_file)}"></label>
+    <label>Default device role (slug or name) <input id="nbRole" value="${esc(c.netbox_role)}" placeholder="access-point"></label>
+    <label>Status for new devices <select id="nbStatus">${['active', 'planned', 'staged', 'inventory'].map((s) => `<option ${s === c.netbox_status ? 'selected' : ''}>${s}</option>`).join('')}</select></label>
+    <label>Manufacturer for new device types <input id="nbMan" value="${esc(c.netbox_manufacturer)}"></label>
+    <label class="inline"><input type="checkbox" id="nbCreate" ${c.netbox_create_types === '1' ? 'checked' : ''}> Create missing device types (by scanned model)</label>
+    <h4>ITFlow</h4>
+    <label>URL <input id="itUrl" value="${esc(c.itflow_url)}" placeholder="http://10.40.45.200:8087"></label>
+    <label>API key <input id="itKey" type="password" autocomplete="new-password" placeholder="${tokNote(c.itflow_has_key, c.itflow_key_from_file)}"></label>
+    <label>Default asset type <select id="itType">${c.itflow_types.map((t) => `<option ${t === c.itflow_type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>
+    <label>Status for new assets <input id="itStatus" value="${esc(c.itflow_status)}"></label>
+    <div class="actions"><button id="invSave">Save</button><button class="secondary" id="invTest">Test connections</button></div>
+    <pre id="invOut" class="small muted"></pre></div>`;
+  $('#invSave').onclick = async () => {
+    try {
+      await post('/api/admin/inventory', {
+        netbox_url: $('#nbUrl').value, netbox_token: $('#nbTok').value || null, netbox_role: $('#nbRole').value,
+        netbox_status: $('#nbStatus').value, netbox_manufacturer: $('#nbMan').value, netbox_create_types: $('#nbCreate').checked,
+        itflow_url: $('#itUrl').value, itflow_key: $('#itKey').value || null, itflow_type: $('#itType').value, itflow_status: $('#itStatus').value,
+      });
+      $('#invOut').textContent = 'Saved.'; setTimeout(show, 600);
+    } catch (e) { $('#invOut').textContent = e.message; }
+  };
+  $('#invTest').onclick = async () => {
+    $('#invOut').textContent = 'Testing…';
+    const r = await post('/api/admin/inventory/test', {});
+    $('#invOut').textContent = `NetBox: ${r.netbox}\nITFlow: ${r.itflow}`;
+  };
 }
 
 // ---------------------------------------------------------------- sample data
