@@ -31,7 +31,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LargeFloatingActionButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -119,7 +121,20 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
             imageCaptureResolutionSelector = ResolutionSelector.Builder()
                 .setResolutionStrategy(ResolutionStrategy.HIGHEST_AVAILABLE_STRATEGY).build()
             imageCaptureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+            isPinchToZoomEnabled = true
+            isTapToFocusEnabled = true
         }
+    }
+    // Zoom: pinch on the preview, the 1×/2×/4× chips, or the slider. All drive the same camera zoom.
+    var zoomRatio by remember { mutableStateOf(1f) }
+    var maxZoom by remember { mutableStateOf(1f) }
+    var linearZoom by remember { mutableStateOf(0f) }
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.Observer<androidx.camera.core.ZoomState> { z ->
+            zoomRatio = z.zoomRatio; maxZoom = z.maxZoomRatio; linearZoom = z.linearZoom
+        }
+        controller.zoomState.observe(lifecycleOwner, obs)
+        onDispose { controller.zoomState.removeObserver(obs) }
     }
     DisposableEffect(lifecycleOwner) {
         controller.bindToLifecycle(lifecycleOwner)
@@ -163,6 +178,20 @@ fun CameraScreen(vm: AppViewModel, pairing: Boolean) {
             )
         }
 
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = if (pairing) 84.dp else 132.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf(1f, 2f, 4f).filter { it <= maxZoom + 0.01f }.forEach { r ->
+                    SuggestionChip(onClick = { controller.setZoomRatio(r) }, label = { Text("${r.toInt()}×") })
+                }
+                Surface(color = Color(0xAA000000), shape = MaterialTheme.shapes.small) {
+                    Text("%.1f×".format(zoomRatio), color = Color.White, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+                }
+            }
+            if (maxZoom > 1.01f) Slider(value = linearZoom, onValueChange = { linearZoom = it; controller.setLinearZoom(it) })
+        }
         if (pairing) {
             FilledTonalButton(
                 onClick = { pickPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },

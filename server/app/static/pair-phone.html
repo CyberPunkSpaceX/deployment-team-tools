@@ -18,6 +18,14 @@
         <li>Or open the app yourself: <b>⚙ Settings → 📷 Scan pairing QR</b> and scan the code on the computer screen.</li>
       </ol>
     </div>
+    <div id="noapp" hidden>
+      <p><b>Your phone says the app isn't installed</b>, or it's an older version that doesn't know this trick.</p>
+      <ol class="small">
+        <li>Install the <b>newest</b> APK: GitHub → deployment-team-tools → <b>Releases</b> → top release → the <code>.apk</code> under Assets.
+          In the app, <b>⚙ Settings</b> shows the version at the bottom: it should match that release.</li>
+        <li>Or skip the camera entirely: in the app, <b>⚙ Settings → Pair with a code</b> and type the 8-letter code shown under the QR on the computer.</li>
+      </ol>
+    </div>
     <p id="bad" class="muted" hidden>This pairing link is incomplete. Create a new QR in the web app with <b>📱 Pair my phone</b>.</p>
     <p class="small"><a href="/">Back to Deployment Team Tools</a></p>
   </div>
@@ -28,10 +36,12 @@
     const q = 'pair?url=' + encodeURIComponent(base) + '&token=' + encodeURIComponent(token);
     // Chrome/Samsung Internet on Android ignore plain custom-scheme links; intent:// is what they honour.
     document.getElementById('open').href = /Android/i.test(navigator.userAgent)
-      ? 'intent://' + q + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;end'
+      ? 'intent://' + q + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;S.browser_fallback_url='
+        + encodeURIComponent(base + '/pair-phone?noapp=1') + ';end'
       : 'dtt://' + q;
     document.getElementById('ok').hidden = false;
     history.replaceState(null, '', location.pathname); // keep the secret out of history/bookmarks
-  } else document.getElementById('bad').hidden = false;
+  } else if (new URLSearchParams(location.search).get('noapp')) document.getElementById('noapp').hidden = false;
+  else document.getElementById('bad').hidden = false;
 </script>
 </body></html>
