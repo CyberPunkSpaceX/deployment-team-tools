@@ -60,6 +60,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (vm.settings.configured) {
+            vm.checkForUpdate(quiet = true)
             vm.refreshTree()
             if (vm.outboxCount > 0) vm.sync()
         }

@@ -6,7 +6,7 @@ async function show() {
   const tab = location.hash.slice(1) || 'users';
   $$('#tabs .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + tab));
   await loadTree();
-  ({ users, phones, clients, sample, sharepoint }[tab] || users)();
+  ({ users, phones, clients, sample, sharepoint, app: phoneApp }[tab] || users)();
 }
 
 // ---------------------------------------------------------------- users
@@ -78,15 +78,18 @@ function userDialog(u) {
 }
 
 // ---------------------------------------------------------------- phones
+let LATEST = null;
 async function phones() {
-  const { devices } = await api('/api/devices');
+  const [{ devices }, latest] = await Promise.all([api('/api/devices'), api('/api/v1/app/latest')]);
+  LATEST = latest.version;
   $('#pane').innerHTML = `<p class="muted">Each phone gets its own key, tied to one user. Lost phone? Revoke it here and its key dies instantly.
       To pair a phone for someone, use 📱 on the Users tab.</p>
-    <table class="list"><thead><tr><th>Phone</th><th>User</th><th>Paired</th><th>Last seen</th><th></th></tr></thead><tbody>
+    <table class="list"><thead><tr><th>Phone</th><th>User</th><th>App</th><th>Paired</th><th>Last seen</th><th></th></tr></thead><tbody>
     ${devices.map((d) => `<tr class="${d.revoked ? 'off' : ''}"><td>${esc(d.name)}</td><td>${esc(d.username)}</td>
+      <td class="small">${d.app_version ? esc(d.app_version) + (LATEST && d.app_version !== LATEST ? ' <span class="error">update!</span>' : '') : '?'}</td>
       <td class="small">${esc(d.created_at.slice(0, 16).replace('T', ' '))}</td><td class="small">${esc((d.last_seen || 'never').slice(0, 16).replace('T', ' '))}</td>
       <td>${d.revoked ? '⛔ revoked' : `<button class="danger small" data-rev="${d.id}">Revoke</button>`}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="muted">No phones paired yet.</td></tr>'}</tbody></table>`;
+      || '<tr><td colspan="6" class="muted">No phones paired yet.</td></tr>'}</tbody></table>`;
   $$('[data-rev]').forEach((b) => b.onclick = async () => {
     if (!confirm('Revoke this phone? It will need to be paired again.')) return;
     await post(`/api/devices/${b.dataset.rev}/revoke`, {}); phones();
@@ -134,6 +137,34 @@ async function sample() {
       : '<button id="load">Load sample data</button>'}</div></div>`;
   if ($('#load')) $('#load').onclick = async () => { $('#load').disabled = true; await post('/api/admin/sample', {}); show(); };
   if ($('#rm')) $('#rm').onclick = async () => { if (confirm('Remove the sample client and everything in it?')) { await api('/api/admin/sample', { method: 'DELETE' }); show(); } };
+}
+
+// ---------------------------------------------------------------- phone app updates
+async function phoneApp() {
+  const l = await api('/api/v1/app/latest');
+  $('#pane').innerHTML = `<div class="card wide"><h3>📲 Phone app updates</h3>
+    <p>Phones check this server for the newest app and show <b>✓ Up to date</b> or an <b>Update now</b> button in ⚙ Settings.
+      The download comes from this server, so phones never need a GitHub login.</p>
+    <p>${l.version ? `Offered to phones now: <b>${esc(l.version)}</b> <span class="muted small">(${(l.size / 1048576).toFixed(1)} MB, uploaded ${esc((l.uploaded_at || '').replace('T', ' '))})</span>`
+      : '<b>No app uploaded yet.</b> Phones will say "can\'t check for updates" until you add one.'}</p>
+    <h3>Upload a new version</h3>
+    <ol class="small">
+      <li>On this computer open <b>github.com/CyberPunkSpaceX/deployment-team-tools</b> → <b>Releases</b> (right side) → the top release → download the <code>.apk</code> under <b>Assets</b>.</li>
+      <li>Pick that file below (keep its name, the version is read from it) and click <b>Upload</b>.</li>
+    </ol>
+    <form id="appf"><input type="file" name="file" accept=".apk" required>
+      <div class="actions"><button id="appGo">Upload</button></div></form>
+    <p class="small" id="appOut"></p></div>`;
+  $('#appGo').onclick = async (e) => {
+    e.preventDefault();
+    const f = $('#appf input[type=file]').files[0];
+    if (!f) return;
+    $('#appOut').textContent = 'Uploading…'; $('#appGo').disabled = true;
+    const fd = new FormData(); fd.append('file', f);
+    const r = await fetch('/api/admin/app', { method: 'POST', body: fd });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) phoneApp(); else { $('#appOut').innerHTML = `<span class="error">${esc(j.detail || 'Upload failed')}</span>`; $('#appGo').disabled = false; }
+  };
 }
 
 // ---------------------------------------------------------------- SharePoint mirror

@@ -7,6 +7,8 @@ the user they were paired for. Deployers only ever see their assigned clients/pr
 import asyncio
 import io
 import json
+import hashlib
+import re
 import os
 import secrets
 import threading
@@ -90,6 +92,8 @@ def current(request: Request) -> Principal:
     p = _session_principal(request) or _token_principal(request)
     if not p:
         raise HTTPException(401, "Log in or pair this phone first")
+    if p.device_id and request.headers.get("x-app-version"):
+        auth.note_app_version(p.device_id, request.headers["x-app-version"])
     if p.must_change:
         raise HTTPException(403, LOCKED)
     return p
@@ -727,6 +731,54 @@ def sample_load(p: Principal = Depends(admin_user)):
 @app.delete("/api/admin/sample")
 def sample_remove(_: Principal = Depends(admin_user)):
     return {"removed": remove_sample(db, sites)}
+
+
+# ================================================================ phone app updates
+APP_DIR = DATA_DIR / "app"
+_VER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+
+
+def _latest_app() -> dict:
+    try:
+        return json.loads((APP_DIR / "latest.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+@app.get("/api/v1/app/latest")
+def app_latest(_: Principal = Depends(current)):
+    """What the phone compares its own version with. Empty version = no APK uploaded yet."""
+    info = _latest_app()
+    return {"version": info.get("version"), "size": info.get("size"), "uploaded_at": info.get("uploaded_at"),
+            "url": "/api/v1/app/download" if info else None}
+
+
+@app.get("/api/v1/app/download")
+def app_download(_: Principal = Depends(current)):
+    info = _latest_app()
+    f = APP_DIR / "latest.apk"
+    if not info or not f.exists():
+        raise HTTPException(404, "No app uploaded yet (Admin portal → 📲 Phone app).")
+    return FileResponse(f, media_type="application/vnd.android.package-archive",
+                        filename=f"DeploymentTeamTools-{info['version']}.apk")
+
+
+@app.post("/api/admin/app")
+async def app_upload(file: UploadFile = File(...), version: str = Form(""), _: Principal = Depends(admin_user)):
+    data = await file.read()
+    if data[:2] != b"PK" or len(data) < 100_000:
+        raise HTTPException(400, "That doesn't look like an APK. Pick the .apk file from the GitHub release.")
+    m = _VER.search(version or "") or _VER.search(file.filename or "")
+    if not m:
+        raise HTTPException(400, "Couldn't tell the version. Keep the release file name (DeploymentTeamTools-1.0.21.apk) or type the version.")
+    APP_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = APP_DIR / "latest.apk.part"
+    tmp.write_bytes(data)
+    tmp.replace(APP_DIR / "latest.apk")
+    info = {"version": m.group(0), "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+            "uploaded_at": datetime.now().isoformat(timespec="seconds"), "filename": file.filename}
+    (APP_DIR / "latest.json").write_text(json.dumps(info))
+    return info
 
 
 # ================================================================ admin: SharePoint mirror

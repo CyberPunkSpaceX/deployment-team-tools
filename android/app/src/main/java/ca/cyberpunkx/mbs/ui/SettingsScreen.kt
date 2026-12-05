@@ -65,6 +65,19 @@ fun SettingsScreen(vm: AppViewModel) {
                 Text("App version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
             }
         }
+        androidx.compose.runtime.LaunchedEffect(vm.settings.token) { vm.checkForUpdate() }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("App updates", style = MaterialTheme.typography.titleMedium)
+                Text(vm.updateStatus ?: "Checking…", style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (vm.updateVersion != null) Button(onClick = { vm.installUpdate() }, enabled = !vm.busy) { Text("Update now") }
+                    OutlinedButton(onClick = { vm.checkForUpdate() }, enabled = !vm.busy) { Text("Check again") }
+                }
+                if (vm.updateVersion != null) Text("Android may ask you to allow installs from this app the first time. Allow it, then tap Update now again.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 
