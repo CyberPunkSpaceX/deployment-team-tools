@@ -87,6 +87,7 @@ fun App(vm: AppViewModel) {
         vm.screen = when (vm.screen) {
             Screen.PAIR -> Screen.SETTINGS
             Screen.SIGN -> Screen.TASKS
+            Screen.MARKUP -> Screen.PHOTOS
             else -> Screen.CAMERA
         }
     }
@@ -110,6 +111,7 @@ fun App(vm: AppViewModel) {
                         Screen.REVIEW -> "Review (${vm.devices.size})"
                         Screen.PHOTOS -> "Site photos"
                         Screen.TASKS -> "Tasks"
+                        Screen.MARKUP -> "Mark up photo"
                         Screen.SIGN -> "Client sign-off"
                         Screen.NOTES -> "Notes"
                         Screen.SETTINGS -> "Settings"
@@ -131,6 +133,7 @@ fun App(vm: AppViewModel) {
                     Screen.CAMERA, Screen.REVIEW -> Screen.CAMERA
                     Screen.PAIR -> Screen.SETTINGS
                     Screen.SIGN -> Screen.TASKS
+                    Screen.MARKUP -> Screen.PHOTOS
                     else -> vm.screen
                 }
                 NavigationBarItem(selected = tab == Screen.CAMERA, onClick = {
@@ -156,6 +159,7 @@ fun App(vm: AppViewModel) {
                 Screen.REVIEW -> ReviewScreen(vm)
                 Screen.PHOTOS -> PhotosScreen(vm)
                 Screen.TASKS -> TasksScreen(vm)
+                Screen.MARKUP -> MarkupScreen(vm)
                 Screen.SIGN -> SignOffScreen(vm)
                 Screen.NOTES -> NotesScreen(vm)
                 Screen.SETTINGS -> SettingsScreen(vm)

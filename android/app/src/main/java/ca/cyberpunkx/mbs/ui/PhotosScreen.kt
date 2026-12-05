@@ -56,8 +56,11 @@ fun PhotosScreen(vm: AppViewModel) {
         val u = pendingUri
         pendingUri = null
         if (ok && u != null) {
-            vm.addSiteUris(listOf(Uri.parse(u)))
-            if (keepShooting) relaunch++
+            if (vm.markupEveryShot) vm.startMarkup(u)   // markup screen uploads when done
+            else {
+                vm.addSiteUris(listOf(Uri.parse(u)))
+                if (keepShooting) relaunch++
+            }
         }
     }
     val pickMany = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(30)) { uris ->
@@ -121,6 +124,10 @@ fun PhotosScreen(vm: AppViewModel) {
         }
         FilledTonalButton(onClick = { pickMany.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             enabled = ready && !vm.busy, modifier = Modifier.fillMaxWidth()) { Text("🖼 Add from gallery") }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(vm.markupEveryShot, { vm.markupEveryShot = it })
+            Text("  ✏ Draw arrows/circles on each shot before upload", style = MaterialTheme.typography.bodyMedium)
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(keepShooting, { keepShooting = it })
             Text("  Reopen the camera after each shot", style = MaterialTheme.typography.bodyMedium)

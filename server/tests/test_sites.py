@@ -128,3 +128,21 @@ def test_photo_note_from_phone_and_web_shows_in_report():
     c.patch(f"/api/photos/{r['id']}", json={"note": ""})
     assert "<figcaption" not in c.get(f"/projects/{proj['id']}/report").text
     assert c.patch("/api/photos/999999", json={"note": "x"}).status_code == 404
+
+
+def test_photo_markup_and_restore():
+    cl = c.post("/api/v1/clients", json={"name": "Markup Co"}, headers=H()).json()
+    site = c.post("/api/v1/sites", json={"name": "DC", "parent_id": cl["id"]}, headers=H()).json()
+    proj = c.post("/api/v1/projects", json={"name": "Arrows", "parent_id": site["id"]}, headers=H()).json()
+    ph = up("before", project_id=proj["id"]).json()
+    orig = (PHOTOS_DIR / ph["path"]).read_bytes()
+    r = c.post(f"/api/photos/{ph['id']}/markup", files={"file": ("m.jpg", jpeg("blue"), "image/jpeg")}, headers=H()).json()
+    assert r["marked_up"] == 1
+    assert (PHOTOS_DIR / ph["path"]).read_bytes() != orig              # report/zip/SharePoint get the marked-up one
+    assert c.get(f"/photos/{ph['id']}/original", headers=H()).content == orig
+    # marking up again still keeps the very first original
+    c.post(f"/api/photos/{ph['id']}/markup", files={"file": ("m.jpg", jpeg("green"), "image/jpeg")}, headers=H())
+    assert c.get(f"/photos/{ph['id']}/original", headers=H()).content == orig
+    assert c.post(f"/api/photos/{ph['id']}/markup", files={"file": ("m.jpg", b"nope", "image/jpeg")}, headers=H()).status_code == 400
+    r = c.delete(f"/api/photos/{ph['id']}/markup", headers=H()).json()
+    assert r["marked_up"] == 0 and (PHOTOS_DIR / ph["path"]).read_bytes() == orig

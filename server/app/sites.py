@@ -105,6 +105,9 @@ class Sites:
         if "project_id" not in cols:
             self.c.execute("ALTER TABLE batches ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
             self.c.execute("ALTER TABLE batches ADD COLUMN room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL")
+        cols = {r["name"] for r in self.c.execute("PRAGMA table_info(photos)")}
+        if "marked_up" not in cols:
+            self.c.execute("ALTER TABLE photos ADD COLUMN marked_up INTEGER NOT NULL DEFAULT 0")
         cols = {r["name"] for r in self.c.execute("PRAGMA table_info(items)")}
         if "room_id" not in cols:
             self.c.execute("ALTER TABLE items ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL")
@@ -286,9 +289,46 @@ class Sites:
         src = self.root / p["path"]
         if src.exists():
             shutil.move(str(src), str(trash))
+        orig = self.original_path(photo_id)
+        if orig.exists():
+            shutil.move(str(orig), str(trash.with_name(trash.stem + " (original)" + trash.suffix)))
         with self.db.lock, self.c:
             self.c.execute("DELETE FROM photos WHERE id = ?", (photo_id,))
         return True
+
+    # ------------------------------------------------------------ markup (arrows/circles drawn on a photo)
+    def original_path(self, photo_id: int) -> Path:
+        """Unmarked original, keyed by id so renames never orphan it."""
+        return self.root / "_Originals" / f"{photo_id}.jpg"
+
+    def set_markup(self, photo_id: int, jpeg: bytes) -> dict:
+        """Replace the photo with the marked-up version; the first original is kept for 'undo markup'."""
+        p = self.photo(photo_id)
+        if not p:
+            raise KeyError("photo")
+        cur = self.root / p["path"]
+        orig = self.original_path(photo_id)
+        if not orig.exists():
+            orig.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(cur, orig)
+        tmp = cur.with_suffix(".part")
+        tmp.write_bytes(jpeg)
+        tmp.replace(cur)
+        with self.db.lock, self.c:
+            self.c.execute("UPDATE photos SET marked_up = 1 WHERE id = ?", (photo_id,))
+        return self.photo(photo_id)
+
+    def clear_markup(self, photo_id: int) -> dict:
+        p = self.photo(photo_id)
+        if not p:
+            raise KeyError("photo")
+        orig = self.original_path(photo_id)
+        if orig.exists():
+            shutil.move(str(orig), str(self.root / p["path"]))
+            (self.root / p["path"]).touch()   # new mtime: thumbs + SharePoint notice the change
+        with self.db.lock, self.c:
+            self.c.execute("UPDATE photos SET marked_up = 0 WHERE id = ?", (photo_id,))
+        return self.photo(photo_id)
 
     def relocate_all(self) -> int:
         """After renames/deletes, move files so folders and names match the DB again."""
