@@ -25,7 +25,11 @@
   const token = location.hash.slice(1);
   const base = location.origin + location.pathname.replace(/\/pair-phone\/?$/, '');
   if (token) {
-    document.getElementById('open').href = 'dtt://pair?url=' + encodeURIComponent(base) + '&token=' + encodeURIComponent(token);
+    const q = 'pair?url=' + encodeURIComponent(base) + '&token=' + encodeURIComponent(token);
+    // Chrome/Samsung Internet on Android ignore plain custom-scheme links; intent:// is what they honour.
+    document.getElementById('open').href = /Android/i.test(navigator.userAgent)
+      ? 'intent://' + q + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;end'
+      : 'dtt://' + q;
     document.getElementById('ok').hidden = false;
     history.replaceState(null, '', location.pathname); // keep the secret out of history/bookmarks
   } else document.getElementById('bad').hidden = false;

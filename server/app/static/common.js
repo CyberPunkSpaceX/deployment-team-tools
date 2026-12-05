@@ -33,6 +33,10 @@ async function topbar(active) {
   return ME;
 }
 
+// Android browsers only open the app via intent:// links; elsewhere keep dtt://.
+const appLink = (dtt) => /Android/i.test(navigator.userAgent)
+  ? dtt.replace(/^dtt:\/\//, 'intent://') + '#Intent;scheme=dtt;package=ca.cyberpunkx.mbs;end' : dtt;
+
 function pairDialog(userId, forName) {
   let d = $('#pairDlg');
   if (!d) { d = document.createElement('dialog'); d.id = 'pairDlg'; document.body.appendChild(d); }
@@ -48,7 +52,7 @@ function pairDialog(userId, forName) {
       $('#pairOut', d).innerHTML = `<div class="qr">${r.svg}</div>
         <p class="small"><b>Phone in your other hand?</b> In the app: <b>⚙ Settings → 📷 Scan pairing QR</b> and point it here
           (your normal camera works too: it opens a page with an <i>Open in app</i> button).</p>
-        <p><a class="btn" href="${esc(r.app_link)}">📱 Reading this on the phone itself? Open in app</a></p>
+        <p><a class="btn" href="${esc(appLink(r.app_link))}">📱 Reading this on the phone itself? Open in app</a></p>
         <p class="small muted">Works for one phone, shown only now. Treat it like a password.<br>Server: <code>${esc(r.url)}</code></p>`;
       $('#pairGo', d).remove();
     } catch (e) { alert(e.message); }
