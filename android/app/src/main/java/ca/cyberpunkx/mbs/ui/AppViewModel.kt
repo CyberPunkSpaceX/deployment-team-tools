@@ -392,6 +392,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ tasks
 
     val tasks = mutableStateListOf<org.json.JSONObject>()
+    val templates = mutableStateListOf<org.json.JSONObject>()
     var tasksError by mutableStateOf<String?>(null)
 
     fun loadTasks() = viewModelScope.launch {
@@ -400,6 +401,19 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { Api.tasks(settings, pid) }
             .onSuccess { tasks.clear(); tasks.addAll(it); tasksError = null }
             .onFailure { tasksError = "Can't reach the server right now: ${it.message}" }
+        runCatching { Api.templates(settings) }.onSuccess { templates.clear(); templates.addAll(it) }
+    }
+
+    fun applyTemplate(t: org.json.JSONObject) = viewModelScope.launch {
+        val s = selection
+        if (s.projectId <= 0) { toast("Pick a project first"); return@launch }
+        runCatching { Api.applyTemplate(settings, s.projectId, t.optLong("id"), s.roomId) }
+            .onSuccess {
+                val skipped = it.optInt("skipped")
+                toast("📋 Added ${it.optInt("added")} task(s) from ${t.optString("name")}" + if (skipped > 0) " ($skipped already there)" else "")
+                loadTasks()
+            }
+            .onFailure { toast("Couldn't add the template (no signal?): ${it.message}") }
     }
 
     fun addTask(title: String) = viewModelScope.launch {

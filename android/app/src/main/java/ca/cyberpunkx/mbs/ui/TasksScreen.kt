@@ -18,7 +18,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,6 +51,7 @@ fun TasksScreen(vm: AppViewModel) {
     var title by rememberSaveable { mutableStateOf("") }
     var proofTaskId by rememberSaveable { mutableLongStateOf(0L) }
     var proofUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var tplMenu by rememberSaveable { mutableStateOf(false) }
 
     val dictate = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) {
@@ -87,6 +92,17 @@ fun TasksScreen(vm: AppViewModel) {
             }) { Text("🎤 Dictate") }
             Button(onClick = { vm.addTask(title); title = "" }, enabled = ready && title.isNotBlank()) { Text("＋ Add task") }
             TextButton(onClick = { vm.loadTasks() }, enabled = ready) { Text("↻") }
+        }
+        if (ready && vm.templates.isNotEmpty()) Box {
+            OutlinedButton(onClick = { tplMenu = true }) {
+                Text("📋 Add from template" + (vm.selection.room(vm.tree)?.let { " for ${it.name}" } ?: " (whole project)"))
+            }
+            DropdownMenu(expanded = tplMenu, onDismissRequest = { tplMenu = false }) {
+                vm.templates.forEach { t ->
+                    DropdownMenuItem(text = { Text("${t.optString("name")} (${t.optJSONArray("tasks")?.length() ?: 0})") },
+                        onClick = { tplMenu = false; vm.applyTemplate(t) })
+                }
+            }
         }
         vm.tasksError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
         if (!ready) Text("Pick a client, site and project to see its tasks.", style = MaterialTheme.typography.bodyMedium)

@@ -68,6 +68,9 @@ the lot.
 
 1. Opening a project lands on **✅ Tasks & notes**. The tab shows how many tasks are still open.
 2. Type a task in the top box, optionally pick a room, who's doing it and a due date, then **＋ Add**.
+   **📋 Start from a checklist template** adds a whole standard list at once (AP install, Switch swap,
+   Site survey come built in). Pick a room to add them for just that room. Admins edit templates in
+   **🛠 Admin portal → 📋 Checklist templates** (one task per line).
 3. Tick the box to mark it done (untick to reopen). Late tasks turn red, like your manager's face.
 4. **edit** lets you add details, change the room/person/date, or link a **proof photo**.
 5. The **📝 Project notes** panel on the right shows the latest project-wide notes and has a quick-note box.
@@ -186,6 +189,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | See everything at a site | Home → client → site → 🌐 Global |
 | Export scans to Excel | Project or Global → ⬇ Excel |
 | Give the client a before/after report | Project → 📄 Client report |
+| Give every job the same standard steps | 🛠 Admin portal → 📋 Checklist templates |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |

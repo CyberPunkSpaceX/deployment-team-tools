@@ -150,6 +150,20 @@ object Api {
         call(authed(s, "/api/v1/tasks").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
+    suspend fun templates(s: Settings): List<JSONObject> = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/templates").build()) { body ->
+            val a = JSONObject(body).getJSONArray("templates")
+            (0 until a.length()).map { a.getJSONObject(it) }
+        }
+    }
+
+    /** Returns {added, skipped, template}. Same template in the same room twice = no duplicates. */
+    suspend fun applyTemplate(s: Settings, projectId: Long, templateId: Long, roomId: Long): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("template_id", templateId)
+        if (roomId > 0) o.put("room_id", roomId)
+        call(authed(s, "/api/v1/projects/$projectId/apply-template").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+    }
+
     suspend fun setTaskDone(s: Settings, taskId: Long, done: Boolean): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject().put("done", done)
         call(authed(s, "/api/v1/tasks/$taskId").patch(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }

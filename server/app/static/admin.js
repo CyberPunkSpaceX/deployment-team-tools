@@ -6,7 +6,7 @@ async function show() {
   const tab = location.hash.slice(1) || 'users';
   $$('#tabs .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + tab));
   await loadTree();
-  ({ users, phones, clients, sample, sharepoint, app: phoneApp }[tab] || users)();
+  ({ users, phones, clients, sample, sharepoint, templates, app: phoneApp }[tab] || users)();
 }
 
 // ---------------------------------------------------------------- users
@@ -124,6 +124,39 @@ async function add(kind, parent) {
   const n = prompt(what); if (!n) return;
   const extra = kind === 'sites' ? (prompt('Address (optional)') || '') : '';
   try { await post(`/api/v1/${kind}`, { name: n, parent_id: parent, extra }); show(); } catch (e) { alert(e.message); }
+}
+
+// ---------------------------------------------------------------- checklist templates
+async function templates() {
+  const { templates: list } = await api('/api/v1/templates');
+  $('#pane').innerHTML = `<div class="card wide"><h3>📋 Checklist templates</h3>
+    <p>Reusable task lists, so every "AP install" starts with the same steps and nobody forgets the after photos.
+       On a project's <b>✅ Tasks</b> tab (web or phone), pick a template and its tasks are added, optionally for one room.</p>
+    <p class="muted small">One task per line. Changing a template doesn't touch projects that already used it.</p>
+    <div class="actions"><button id="newTpl">＋ New template</button></div>
+    <div id="tplEdit"></div>
+    <table class="tpl"><thead><tr><th>Name</th><th>Tasks</th><th></th></tr></thead><tbody>
+    ${list.map((t) => `<tr><td><b>${esc(t.name)}</b></td><td class="small">${t.tasks.length}: ${esc(t.tasks.slice(0, 3).join(' · '))}${t.tasks.length > 3 ? ' …' : ''}</td>
+      <td class="nowrap"><button class="secondary small" data-edit="${t.id}">Edit</button> <button class="danger small" data-del="${t.id}">Delete</button></td></tr>`).join('')
+      || '<tr><td colspan="3" class="muted">No templates yet.</td></tr>'}</tbody></table></div>`;
+  const edit = (t) => {
+    $('#tplEdit').innerHTML = `<div class="notebox"><input id="tplName" placeholder="Name, e.g. AP install" value="${esc(t?.name || '')}" maxlength="100">
+      <textarea id="tplItems" rows="10" placeholder="One task per line">${esc(t ? t.tasks.join('\n') : '')}</textarea>
+      <div class="actions"><button id="tplSave">${t ? 'Save changes' : 'Create template'}</button> <button class="secondary" id="tplCancel">Cancel</button></div></div>`;
+    $('#tplCancel').onclick = () => { $('#tplEdit').innerHTML = ''; };
+    $('#tplSave').onclick = async () => {
+      const body = { name: $('#tplName').value, items: $('#tplItems').value };
+      try { await api(t ? `/api/admin/templates/${t.id}` : '/api/admin/templates', { method: t ? 'PATCH' : 'POST', body: JSON.stringify(body) }); show(); }
+      catch (e) { alert(e.message); }
+    };
+    $('#tplName').focus();
+  };
+  $('#newTpl').onclick = () => edit(null);
+  $$('[data-edit]').forEach((b) => b.onclick = () => edit(list.find((t) => t.id === +b.dataset.edit)));
+  $$('[data-del]').forEach((b) => b.onclick = async () => {
+    const t = list.find((x) => x.id === +b.dataset.del);
+    if (confirm(`Delete template "${t.name}"? Projects that used it keep their tasks.`)) { await api(`/api/admin/templates/${t.id}`, { method: 'DELETE' }); show(); }
+  });
 }
 
 // ---------------------------------------------------------------- sample data

@@ -804,6 +804,57 @@ def delete_task(task_id: int, p: Principal = Depends(current)):
     return {"ok": True}
 
 
+# ================================================================ checklist templates
+class TemplateIn(BaseModel):
+    name: str = Field(..., max_length=100)
+    items: str = Field(..., max_length=20000)   # one task per line
+
+
+class ApplyTemplate(BaseModel):
+    template_id: int
+    room_id: int | None = None
+
+
+@app.get("/api/v1/templates")
+def list_templates(_: Principal = Depends(current)):
+    return {"templates": sites.templates()}
+
+
+@app.post("/api/v1/projects/{project_id}/apply-template")
+def apply_template(project_id: int, body: ApplyTemplate, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    try:
+        return sites.apply_template(body.template_id, project_id, body.room_id, p.username)
+    except KeyError as e:
+        raise HTTPException(404, "No such template") from e
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.post("/api/admin/templates")
+def add_template(t: TemplateIn, _: Principal = Depends(admin_user)):
+    try:
+        return sites.save_template(None, t.name, t.items)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+
+@app.patch("/api/admin/templates/{tid}")
+def edit_template(tid: int, t: TemplateIn, _: Principal = Depends(admin_user)):
+    try:
+        return sites.save_template(tid, t.name, t.items)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    except KeyError as e:
+        raise HTTPException(404, "No such template") from e
+
+
+@app.delete("/api/admin/templates/{tid}")
+def delete_template(tid: int, _: Principal = Depends(admin_user)):
+    sites.delete_template(tid)
+    return {"ok": True}
+
+
 # ================================================================ admin: sample data
 @app.post("/api/admin/sample")
 def sample_load(p: Principal = Depends(admin_user)):
