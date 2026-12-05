@@ -22,32 +22,34 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import ca.cyberpunkx.mbs.BuildConfig
 
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
-    var url by remember { mutableStateOf(vm.settings.serverUrl) }
-    var token by remember { mutableStateOf(vm.settings.token) }
+    // keyed on settings so a fresh pairing refreshes the fields (and Save can't write back a stale token)
+    var url by remember(vm.settings.serverUrl) { mutableStateOf(vm.settings.serverUrl.ifBlank { "https://tools.cyberpunkx.ca" }) }
+    val token = vm.settings.token
     var name by remember { mutableStateOf(vm.settings.deviceName) }
-    // keep fields in sync after pairing
-    if (vm.settings.serverUrl != url && vm.settings.token != token && vm.settings.configured) {
-        url = vm.settings.serverUrl; token = vm.settings.token
-    }
+    var code by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Server", style = MaterialTheme.typography.titleLarge)
-        Text("Easiest: open the web app, click 📱 Pair phone, then tap the button below and point at the QR.",
+        Text("Easiest: open the web app, click 📱 Pair my phone, then tap the button below and point at the QR.",
             style = MaterialTheme.typography.bodyMedium)
         Button(onClick = { vm.screen = Screen.PAIR }, modifier = Modifier.fillMaxWidth()) { Text("📷 Scan pairing QR") }
         HorizontalDivider()
-        Text("…or type it in like it's 1999:", style = MaterialTheme.typography.bodySmall)
+        Text("Pair with a code (the 8 letters under the QR, like it's 1999):", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(url, { url = it }, label = { Text("Server URL (https://…)") }, singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(token, { token = it }, label = { Text("API token") }, singleLine = true,
-            visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(code, { code = it.uppercase() }, label = { Text("Pairing code (e.g. K7Q4-MZP2)") }, singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth())
+        Button(onClick = { vm.pairWithCode(url, code) }, enabled = !vm.busy && code.count { it.isLetterOrDigit() } >= 8,
+            modifier = Modifier.fillMaxWidth()) { Text("Pair with code") }
+        HorizontalDivider()
         OutlinedTextField(name, { name = it }, label = { Text("This phone's name (shows as Source)") }, singleLine = true,
             modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

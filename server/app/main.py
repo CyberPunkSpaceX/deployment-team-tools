@@ -9,6 +9,8 @@ import io
 import json
 import os
 import secrets
+import threading
+import time
 import zipfile
 from datetime import datetime
 from pathlib import Path
@@ -440,6 +442,45 @@ class PairReq(BaseModel):
     user_id: int | None = None   # admins may pair a phone for someone else
 
 
+# Short pairing codes: typed into the app when scanning isn't an option. In memory on purpose
+# (single replica, 10-minute life, one use); a restart just means "make a new QR".
+CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no 0/O, 1/I/L
+CODE_TTL = 600
+_codes: dict[str, tuple[str, float]] = {}
+_code_fails: list[float] = []
+_code_lock = threading.Lock()
+
+
+def _new_code(token: str) -> str:
+    code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(8))
+    with _code_lock:
+        t = time.time()
+        for k in [k for k, (_, exp) in _codes.items() if exp < t]:
+            _codes.pop(k, None)
+        _codes[code] = (token, t + CODE_TTL)
+    return f"{code[:4]}-{code[4:]}"
+
+
+class ClaimReq(BaseModel):
+    code: str = Field(..., max_length=32)
+
+
+@app.post("/api/v1/pair/claim")
+def claim_code(req: ClaimReq, request: Request):
+    """Swap a short pairing code for the phone's token. No login: the code is the secret."""
+    code = "".join(ch for ch in req.code.upper() if ch.isalnum())
+    with _code_lock:
+        t = time.time()
+        _code_fails[:] = [f for f in _code_fails if f > t - 600]
+        if len(_code_fails) >= 20:
+            raise HTTPException(429, "Too many wrong codes. Wait 10 minutes and make a new QR.")
+        hit = _codes.pop(code, None)
+        if not hit or hit[1] < t:
+            _code_fails.append(t)
+            raise HTTPException(404, "That code is wrong or expired (codes last 10 minutes). Make a new one with 📱 Pair my phone.")
+    return {"url": _server_url(request), "token": hit[0]}
+
+
 @app.post("/api/pair")
 def pair(req: PairReq, request: Request, p: Principal = Depends(web_user)):
     """Create a phone token and return a QR (SVG) holding url + token. The token is shown only now."""
@@ -453,7 +494,8 @@ def pair(req: PairReq, request: Request, p: Principal = Depends(web_user)):
     buf = io.BytesIO()
     img.save(buf)
     app_link = "dtt://pair?" + urlencode({"url": _server_url(request), "token": token})
-    return {"device": dev, "url": _server_url(request), "svg": buf.getvalue().decode(), "app_link": app_link}
+    return {"device": dev, "url": _server_url(request), "svg": buf.getvalue().decode(), "app_link": app_link,
+            "code": _new_code(token)}
 
 
 @app.get("/api/devices")

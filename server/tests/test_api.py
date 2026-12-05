@@ -70,3 +70,13 @@ def test_pairing_qr_is_a_friendly_link():
     assert page.status_code == 200 and "Open in the app" in page.text
     token = r["app_link"].split("token=")[1]
     assert c.get("/api/v1/ping", headers={"Authorization": f"Bearer {token}"}).json()["ok"]
+
+
+def test_short_pairing_code():
+    r = c.post("/api/pair", json={"name": "code test"}).json()
+    assert len(r["code"]) == 9 and r["code"][4] == "-"
+    anon = TestClient(app)
+    assert anon.post("/api/v1/pair/claim", json={"code": "ZZZZ-ZZZZ"}).status_code == 404
+    got = anon.post("/api/v1/pair/claim", json={"code": r["code"].lower().replace("-", " ")}).json()
+    assert anon.get("/api/v1/ping", headers={"Authorization": f"Bearer {got['token']}"}).json()["ok"]
+    assert anon.post("/api/v1/pair/claim", json={"code": r["code"]}).status_code == 404  # one use only
