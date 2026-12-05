@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+*.jks
+*.keystore
