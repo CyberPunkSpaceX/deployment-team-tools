@@ -46,6 +46,12 @@ val DEVICE_COLORS = listOf(
 
 @Composable
 fun ReviewScreen(vm: AppViewModel) {
+    // Re-check for duplicates when codes change (debounced: don't hammer the server per keystroke)
+    val codes = vm.devices.joinToString("|") { it.serial + "/" + it.mac }
+    androidx.compose.runtime.LaunchedEffect(codes) {
+        kotlinx.coroutines.delay(700)
+        vm.checkDuplicates()
+    }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
         if (vm.photos.isNotEmpty()) {
             item {
@@ -113,6 +119,10 @@ private fun DeviceCard(vm: AppViewModel, index: Int, d: EditableDevice) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("■ Device ${index + 1}", color = color, style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { vm.remove(d) }) { Text("Remove") }
+            }
+            if (d.seenElsewhere.isNotBlank()) {
+                Text("⚠ ${d.seenElsewhere}", color = Color(0xFFF59E0B), style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(bottom = 4.dp))
             }
             Field("Serial", d.serial) { d.serial = it }
             Field("MAC", d.mac) { d.mac = it }

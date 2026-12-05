@@ -35,6 +35,19 @@ CREATE INDEX IF NOT EXISTS idx_items_batch ON items(batch_id);
 """
 
 
+# Duplicate matching: "abc123 " == "ABC123", and 00:1A:2B... == 001a.2b... == 00-1a-2b...
+SQL_SERIAL = "UPPER(TRIM(serial))"
+SQL_MAC = "LOWER(REPLACE(REPLACE(REPLACE(TRIM(mac), ':', ''), '-', ''), '.', ''))"
+
+
+def norm_serial(s: str | None) -> str:
+    return (s or "").strip().upper()
+
+
+def norm_mac(m: str | None) -> str:
+    return (m or "").strip().replace(":", "").replace("-", "").replace(".", "").lower()
+
+
 def now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -68,18 +81,31 @@ class DB:
             d["other"] = []
         return d
 
-    def find_duplicates(self, serial: str, mac: str) -> list[int]:
+    def find_duplicates(self, serial: str, mac: str, exclude: int | None = None) -> list[int]:
+        """Same serial (case-insensitive) or same MAC (any separator/case) already in the DB."""
         clauses, args = [], []
-        if serial:
-            clauses.append("serial = ?")
-            args.append(serial)
-        if mac:
-            clauses.append("mac = ?")
-            args.append(mac)
+        if norm_serial(serial):
+            clauses.append(f"{SQL_SERIAL} = ?")
+            args.append(norm_serial(serial))
+        if norm_mac(mac):
+            clauses.append(f"{SQL_MAC} = ?")
+            args.append(norm_mac(mac))
         if not clauses:
             return []
-        sql = f"SELECT id FROM items WHERE {' OR '.join(clauses)}"
-        return [r["id"] for r in self.conn.execute(sql, args)]
+        sql = f"SELECT id FROM items WHERE ({' OR '.join(clauses)})"
+        if exclude:
+            sql += " AND id != ?"
+            args.append(exclude)
+        return [r["id"] for r in self.conn.execute(sql + " ORDER BY id", args)]
+
+    def seen_elsewhere(self, ids: list[int]) -> list[dict]:
+        """Where those items live: project/room + when, for 'already scanned at…' warnings."""
+        if not ids:
+            return []
+        return [dict(r) for r in self.conn.execute(
+            f"SELECT i.id, i.serial, i.mac, i.model, i.project_id, i.room_id, i.location, i.created_at, b.source"
+            f" FROM items i LEFT JOIN batches b ON b.id = i.batch_id WHERE i.id IN ({','.join('?' * len(ids))})"
+            f" ORDER BY i.id", ids)]
 
     # ---------- writes ----------
     def add_batch(self, source: str, location: str, note: str, devices: list[dict]) -> dict:
@@ -147,11 +173,12 @@ class DB:
         sql += " ORDER BY i.id DESC"
         items = [self._item(r) for r in self.conn.execute(sql, args)]
         dup_serials = {r[0] for r in self.conn.execute(
-            "SELECT serial FROM items WHERE serial != '' GROUP BY serial HAVING COUNT(*) > 1")}
+            f"SELECT {SQL_SERIAL} k FROM items WHERE serial != '' GROUP BY k HAVING COUNT(*) > 1")}
         dup_macs = {r[0] for r in self.conn.execute(
-            "SELECT mac FROM items WHERE mac != '' GROUP BY mac HAVING COUNT(*) > 1")}
+            f"SELECT {SQL_MAC} k FROM items WHERE mac != '' GROUP BY k HAVING COUNT(*) > 1")}
         for it in items:
-            it["duplicate"] = it["serial"] in dup_serials or it["mac"] in dup_macs
+            it["duplicate"] = (bool(it["serial"]) and norm_serial(it["serial"]) in dup_serials) or \
+                              (bool(it["mac"]) and norm_mac(it["mac"]) in dup_macs)
         return items
 
     def list_batches(self) -> list[dict]:

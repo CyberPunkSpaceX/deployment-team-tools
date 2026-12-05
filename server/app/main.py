@@ -336,6 +336,8 @@ def post_scans(batch: ScanBatch, p: Principal = Depends(current)):
         location = " / ".join(x for x in [ctx["client"], ctx["site"], room["name"] if room else ""] if x)
     source = batch.source or p.username
     result = db.add_batch(source, location, batch.note, [d.model_dump() for d in devices])
+    # Friendly version of result["duplicates"] for the phone's "already scanned at…" warning
+    result["warnings"] = [{"item_id": new_id, "seen": _seen(p, old)} for new_id, old in result["duplicates"].items()]
     with db.lock, db.conn:
         db.conn.execute("UPDATE batches SET project_id = ?, room_id = ?, user_id = ? WHERE id = ?",
                         (batch.project_id, batch.room_id, p.user_id, result["batch_id"]))
@@ -387,10 +389,51 @@ def _enrich(rows: list[dict]) -> list[dict]:
     return rows
 
 
+def _seen(p: Principal, ids: list[int]) -> list[dict]:
+    """'Already scanned at…' for a set of item ids, without leaking clients the user can't see."""
+    rooms = {r["id"]: r["name"] for r in db.conn.execute("SELECT id, name FROM rooms")}
+    out = []
+    for r in db.seen_elsewhere(ids):
+        if r["project_id"] and not can_project(p, r["project_id"]):
+            where = "another client's project (you don't have access)"
+        elif r["project_id"]:
+            ctx = sites.project_ctx(r["project_id"]) or {}
+            where = " / ".join(x for x in [ctx.get("client"), ctx.get("site"), ctx.get("project"),
+                                           rooms.get(r["room_id"], "")] if x)
+        else:
+            where = r["location"] or "no project"
+        out.append({"item_id": r["id"], "where": where, "when": r["created_at"][:10], "model": r["model"],
+                    "serial": r["serial"], "mac": r["mac"]})
+    return out
+
+
+class CheckDevice(BaseModel):
+    serial: str = Field("", max_length=200)
+    mac: str = Field("", max_length=200)
+
+
+class CheckReq(BaseModel):
+    devices: list[CheckDevice] = Field(..., max_length=500)
+
+
+@app.post("/api/v1/check")
+def check_devices(req: CheckReq, p: Principal = Depends(current)):
+    """Phone asks before sending: which of these serials/MACs are already in the system, and where."""
+    hits = []
+    for i, d in enumerate(req.devices):
+        ids = db.find_duplicates(d.serial, d.mac)
+        if ids:
+            hits.append({"index": i, "serial": d.serial, "mac": d.mac, "seen": _seen(p, ids)})
+    return {"hits": hits}
+
+
 @app.get("/api/items")
 def items(batch_id: int | None = None, q: str = "", project_id: int | None = None, site_id: int | None = None,
           p: Principal = Depends(current)):
     rows = _query_items(p, batch_id, q, project_id, site_id)
+    for r in rows:
+        if r.get("duplicate"):
+            r["dup_seen"] = _seen(p, db.find_duplicates(r["serial"], r["mac"], exclude=r["id"]))
     batch_ids = {r["batch_id"] for r in rows}
     batches = [b for b in db.list_batches() if p.is_admin or b["id"] in batch_ids]
     return {"items": rows, "batches": batches}

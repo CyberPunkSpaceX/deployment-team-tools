@@ -212,6 +212,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Give every job the same standard steps | 🛠 Admin portal → 📋 Checklist templates |
 | Get the client to sign off | Project → ✍ Client sign-off (phone: ✅ Tasks → ✍ Client sign-off) |
 | Log hours and mileage | Project → ⏱ Time & travel (phone: ✅ Tasks → timer card) |
+| Spot a device that was already scanned somewhere | Phone review screen shows ⚠ "already scanned at…"; web scans table: hover **DUP** |
 | Track what's left to do on a job | Project → ✅ Tasks & notes (phone: ✅ Tasks) |
 | Point the client at a problem in a photo | Project → ✎ note under the photo (or 📌 note field on the phone) |
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |

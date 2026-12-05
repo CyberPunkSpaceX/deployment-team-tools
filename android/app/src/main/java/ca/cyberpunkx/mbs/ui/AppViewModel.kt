@@ -37,6 +37,8 @@ class EditableDevice(d: Device, val photoIndex: Int) {
     var partNumber by mutableStateOf(d.partNumber)
     var upc by mutableStateOf(d.upc)
     var notes by mutableStateOf(d.notes)
+    /** "Already scanned at …" from the server, or "" */
+    var seenElsewhere by mutableStateOf("")
     val other = mutableStateListOf(*d.other.toTypedArray())
     val boxes = d.boxes.toList()
 
@@ -231,13 +233,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
         syncLock.withLock {
             var batches = 0; var devicesSent = 0; var dupes = 0; var pics = 0; var notes = 0
+            val dupWarnings = mutableListOf<String>()
             var error: String? = null
             for (b in outbox.all()) {
                 try {
                     val r = Api.send(settings, b)
                     photoOutbox.assignBatch(b.optString("local_id"), r.batchId)
                     outbox.remove(b.optString("local_id"))
-                    batches++; devicesSent += r.count; dupes += r.duplicates
+                    batches++; devicesSent += r.count; dupes += r.duplicates; dupWarnings += r.warnings
                     logUpload("📦 ${r.count} scanned device(s)")
                 } catch (e: Exception) { error = e.message; break }
             }
@@ -262,7 +265,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             refreshOutboxCount()
             if (announce || error != null || batches + pics + notes > 0) {
                 val parts = buildList {
-                    if (batches > 0) add("$devicesSent device(s)" + if (dupes > 0) " ($dupes already existed)" else "")
+                    if (batches > 0) add("$devicesSent device(s)" + if (dupes > 0) " (⚠ $dupes already existed: ${dupWarnings.firstOrNull() ?: "check the web app"})" else "")
                     if (pics > 0) add("$pics photo(s)")
                     if (notes > 0) add("$notes note(s)")
                 }
@@ -492,4 +495,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { toast("Couldn't save the signature (needs signal): ${it.message}") }
             busy = false
         }
+
+    // ------------------------------------------------------------------ duplicate warnings
+
+    /** Ask the server which serials/MACs on the review screen already exist somewhere. Quietly skips offline. */
+    fun checkDuplicates() = viewModelScope.launch {
+        if (!settings.configured || devices.isEmpty()) return@launch
+        val snapshot = devices.toList()
+        val hits = runCatching { Api.checkDevices(settings, snapshot.map { it.serial to it.mac }) }.getOrNull() ?: return@launch
+        snapshot.forEachIndexed { i, d -> d.seenElsewhere = hits[i].orEmpty() }
+    }
 }
