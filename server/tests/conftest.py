@@ -4,6 +4,7 @@ import tempfile
 import pytest
 
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp())
+os.environ.setdefault("DTT_SYNC", "0")  # no background SharePoint thread in tests
 
 PW = "correct horse battery"
 

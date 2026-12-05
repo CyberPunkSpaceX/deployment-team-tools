@@ -147,6 +147,21 @@ kills its key instantly.
 
 ---
 
+## 8. Mirror everything to SharePoint (admins)
+
+![SharePoint tab](img/20-admin-sharepoint.png)
+
+**🛠 Admin portal → ☁ SharePoint.** Once it's on, every photo (renamed, in its Client / Site / Project / Room folder), the
+scans spreadsheet, the notes and a self-contained client report land in your SharePoint library about a minute after
+they change. Renames move files there too; deletes delete them. The server stays the master copy.
+
+First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are on the tab itself under
+**First time? How to get those IDs**: register an app in Entra, give it the Graph permission **Sites.ReadWrite.All**
+(application) with admin consent, paste the IDs and secret, the site URL, tick **Mirror automatically**, **Save**,
+**Test connection**, **Sync now**.
+
+---
+
 ## Cheat sheet
 
 | I want to… | Go to |
@@ -158,3 +173,5 @@ kills its key instantly.
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |
 | Pair a phone | 📱 Pair my phone |
 | Kill a lost phone | 🛠 Admin portal → Paired phones → Revoke |
+| Pair a phone without the camera | 📱 Pair my phone → type the code in the app (⚙ Settings → Pair with a code) |
+| Copy everything to SharePoint | 🛠 Admin portal → ☁ SharePoint |

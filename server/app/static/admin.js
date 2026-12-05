@@ -6,7 +6,7 @@ async function show() {
   const tab = location.hash.slice(1) || 'users';
   $$('#tabs .tab').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + tab));
   await loadTree();
-  ({ users, phones, clients, sample }[tab] || users)();
+  ({ users, phones, clients, sample, sharepoint }[tab] || users)();
 }
 
 // ---------------------------------------------------------------- users
@@ -134,6 +134,59 @@ async function sample() {
       : '<button id="load">Load sample data</button>'}</div></div>`;
   if ($('#load')) $('#load').onclick = async () => { $('#load').disabled = true; await post('/api/admin/sample', {}); show(); };
   if ($('#rm')) $('#rm').onclick = async () => { if (confirm('Remove the sample client and everything in it?')) { await api('/api/admin/sample', { method: 'DELETE' }); show(); } };
+}
+
+// ---------------------------------------------------------------- SharePoint mirror
+async function sharepoint() {
+  const c = await api('/api/admin/sharepoint');
+  const st = c.status || {};
+  const f = (k, label, ph = '', type = 'text') => `<label>${label} <input name="${k}" type="${type}" value="${esc(c[k] || '')}" placeholder="${esc(ph)}" autocomplete="off"></label>`;
+  $('#pane').innerHTML = `<div class="card wide"><h3>☁ SharePoint mirror</h3>
+    <p class="small">When this is on, every photo (renamed, in its Client / Site / Project / Room folder), the scans spreadsheet, the notes and the
+      client report are copied to SharePoint about a minute after they change. Renames move files there too, deletes delete them.
+      The server copy stays the master, so a SharePoint outage just means "catch up later".</p>
+    <form id="spf">
+      ${f('tenant_id', 'Directory (tenant) ID', 'xxxxxxxx-xxxx-…')}
+      ${f('client_id', 'Application (client) ID', 'xxxxxxxx-xxxx-…')}
+      <label>Client secret <input name="client_secret" type="password" autocomplete="new-password"
+        placeholder="${c.has_secret ? '•••••••• saved (leave empty to keep)' : 'the secret VALUE, not its ID'}"></label>
+      ${f('site_url', 'SharePoint site URL', 'https://yourcompany.sharepoint.com/sites/Deployments')}
+      ${f('library', 'Document library', 'Documents')}
+      ${f('folder', 'Folder inside the library', 'Deployment Team Tools')}
+      <label class="inline"><input type="checkbox" name="enabled" ${c.enabled === '1' ? 'checked' : ''}> Mirror automatically</label>
+      <div class="actions"><button id="spSave">Save</button><button type="button" class="secondary" id="spTest">Test connection</button>
+        <button type="button" class="secondary" id="spSync">Sync now</button></div>
+    </form>
+    <p class="small" id="spOut"></p>
+    <p class="small muted">Status: ${st.running ? '⏳ syncing…' : 'idle'} · last run ${esc(st.last_run || 'never')} · last clean run ${esc(st.last_ok || 'never')}
+      · ${c.status.files || 0} file(s) tracked · ${st.uploaded || 0} uploaded / ${st.deleted || 0} removed since restart
+      ${st.last_error ? `<br><span class="error">Last problem: ${esc(st.last_error)}</span>` : ''}</p>
+    <details class="small"><summary><b>First time? How to get those IDs (5 minutes, needs a Microsoft 365 admin)</b></summary>
+      <ol>
+        <li>Go to <b>entra.microsoft.com</b> → <b>App registrations</b> (left menu, under <i>Applications</i> or <i>Entra ID</i>) → <b>＋ New registration</b>. Name it <i>Deployment Team Tools</i>, leave the rest, click <b>Register</b>.</li>
+        <li>On its <b>Overview</b> page copy <b>Application (client) ID</b> and <b>Directory (tenant) ID</b> into the boxes above.</li>
+        <li><b>Certificates &amp; secrets → ＋ New client secret</b> → 24 months → <b>Add</b>. Copy the <b>Value</b> right away (it's shown once) into <i>Client secret</i>.</li>
+        <li><b>API permissions → ＋ Add a permission → Microsoft Graph → Application permissions</b> → tick <b>Sites.ReadWrite.All</b> → <b>Add permissions</b>,
+          then click <b>Grant admin consent</b> and confirm (the status turns green).</li>
+        <li>Open the SharePoint site you want, copy its address up to the site name (like <code>https://yourcompany.sharepoint.com/sites/Deployments</code>) into <i>SharePoint site URL</i>.</li>
+        <li>Tick <b>Mirror automatically</b>, <b>Save</b>, then <b>Test connection</b>. Green? Hit <b>Sync now</b> and watch the folders appear.</li>
+      </ol></details></div>`;
+  const out = (m, bad) => { $('#spOut').innerHTML = `<span class="${bad ? 'error' : ''}">${esc(m)}</span>`; };
+  $('#spSave').onclick = async (e) => {
+    e.preventDefault();
+    const fd = new FormData($('#spf'));
+    const body = Object.fromEntries(['tenant_id', 'client_id', 'site_url', 'library', 'folder'].map((k) => [k, fd.get(k)]));
+    body.enabled = !!fd.get('enabled');
+    if (fd.get('client_secret')) body.client_secret = fd.get('client_secret');
+    try { await post('/api/admin/sharepoint', body); await sharepoint(); out('Saved.'); } catch (err) { out(err.message, true); }
+  };
+  $('#spTest').onclick = async () => {
+    out('Knocking on Microsoft\'s door…');
+    try { const r = await post('/api/admin/sharepoint/test', {}); out(`✅ Connected to library "${r.library}" (${r.web_url}).`); } catch (err) { out(err.message, true); }
+  };
+  $('#spSync').onclick = async () => {
+    try { await post('/api/admin/sharepoint/sync', {}); out('Sync started. Give it a minute, then reopen this tab for the status.'); } catch (err) { out(err.message, true); }
+  };
 }
 
 (async () => { await topbar('admin'); show(); window.addEventListener('hashchange', show); })();

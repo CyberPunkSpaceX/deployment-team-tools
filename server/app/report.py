@@ -3,14 +3,19 @@ from datetime import datetime
 from html import escape
 
 
-def _imgs(photos: list[dict]) -> str:
+def _web_src(p: dict) -> str:
+    return f"/photos/{p['id']}"
+
+
+def _imgs(photos: list[dict], src=_web_src) -> str:
     if not photos:
         return '<div class="none">No photos</div>'
-    return "".join(
-        f'<a href="/photos/{p["id"]}" target="_blank"><img loading="lazy" src="/photos/{p["id"]}" '
-        f'alt="{escape(p["filename"])}" title="{escape(p["filename"])}"></a>'
-        for p in photos
-    )
+    out = []
+    for p in photos:
+        u = src(p)
+        out.append(f'<a href="{u}" target="_blank"><img loading="lazy" src="{u}" '
+                   f'alt="{escape(p["filename"])}" title="{escape(p["filename"])}"></a>')
+    return "".join(out)
 
 
 def _notes(notes: list[dict]) -> str:
@@ -20,7 +25,9 @@ def _notes(notes: list[dict]) -> str:
     return f'<h3>Notes</h3><ul class="notes">{lis}</ul>'
 
 
-def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None) -> str:
+def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[dict], notes: list[dict] | None = None,
+                  img_src=_web_src) -> str:
+    """img_src(photo) -> URL; the SharePoint copy passes data: URIs so the file stands alone."""
     notes = notes or []
     by_room: dict = {}
     for p in photos:
@@ -45,13 +52,13 @@ def render_report(ctx: dict, rooms: list[dict], photos: list[dict], items: list[
             )
             dev_html = (f'<h3>Equipment installed ({len(devices)})</h3><table><tr><th>Model</th><th>Serial</th>'
                         f'<th>MAC</th></tr>{rows}</table>')
-        during = f'<h3>During</h3><div class="grid">{_imgs(ph["during"])}</div>' if ph.get("during") else ""
+        during = f'<h3>During</h3><div class="grid">{_imgs(ph["during"], img_src)}</div>' if ph.get("during") else ""
         sections.append(f"""
 <section>
   <h2>{escape(name)}</h2>
   <div class="ba">
-    <div><h3>Before</h3><div class="grid">{_imgs(ph.get("before", []))}</div></div>
-    <div><h3>After</h3><div class="grid">{_imgs(ph.get("after", []))}</div></div>
+    <div><h3>Before</h3><div class="grid">{_imgs(ph.get("before", []), img_src)}</div></div>
+    <div><h3>After</h3><div class="grid">{_imgs(ph.get("after", []), img_src)}</div></div>
   </div>
   {during}
   {_notes([n for n in notes if n["room_id"] == rid])}

@@ -6,7 +6,7 @@ Tools for the people who unbox, rack and label the network gear so nobody else h
 |---|---|
 | **Multi Barcode Scanner** (Android) | Point the camera at an AP/switch box, snap once, and it reads **every** barcode on the label (serial, MAC, model, part #, UPC). Works with several boxes in one photo. Sends results to the web app, or keeps them in an offline outbox. |
 | **Web app** | Pick a **client → site → Global or one project**. Rooms with before/after photos (filed and renamed automatically), scans with label photos, notes with voice dictation, client report, photo zip and **Excel (.xlsx)** export. |
-| **Admin portal** | Users (**admin** or **deployer**, deployers only see the clients/projects you assign them), paired phones (each phone has its own revocable token), clients/sites/projects/rooms, and one-click **sample data**. |
+| **Admin portal** | Users (**admin** or **deployer**, deployers only see the clients/projects you assign them), paired phones (each phone has its own revocable token), clients/sites/projects/rooms, one-click **sample data**, and an automatic **SharePoint mirror** (Microsoft Graph, app-only). |
 
 **New here?** Read the illustrated walkthrough: [docs/HOWTO.md](docs/HOWTO.md).
 
