@@ -80,3 +80,22 @@ def test_short_pairing_code():
     got = anon.post("/api/v1/pair/claim", json={"code": r["code"].lower().replace("-", " ")}).json()
     assert anon.get("/api/v1/ping", headers={"Authorization": f"Bearer {got['token']}"}).json()["ok"]
     assert anon.post("/api/v1/pair/claim", json={"code": r["code"]}).status_code == 404  # one use only
+
+
+def test_app_update_and_version_tracking():
+    from tests.conftest import PW
+    a = TestClient(app)
+    a.post("/login", data={"username": "admin", "password": PW})
+    assert c.get("/api/v1/app/latest", headers=H()).json()["version"] is None
+    bad = a.post("/api/admin/app", files={"file": ("x.apk", b"nope", "application/octet-stream")})
+    assert bad.status_code == 400
+    apk = b"PK\x03\x04" + b"\0" * 200_000
+    r = a.post("/api/admin/app", files={"file": ("DeploymentTeamTools-1.0.42.apk", apk, "application/octet-stream")}).json()
+    assert r["version"] == "1.0.42"
+    phone = TestClient(app)   # no session cookie: acts purely as the paired phone
+    latest = phone.get("/api/v1/app/latest", headers={**H(), "X-App-Version": "1.0.21"}).json()
+    assert latest["version"] == "1.0.42"
+    d = phone.get("/api/v1/app/download", headers=H())
+    assert d.status_code == 200 and d.content == apk
+    devs = a.get("/api/devices").json()["devices"]
+    assert any(x["app_version"] == "1.0.21" for x in devs)

@@ -122,6 +122,44 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .onFailure { busy = false; toast("Pairing failed: ${it.message}") }
     }
 
+    // ------------------------------------------------------------------ app updates
+    /** null = not checked yet. */
+    var updateStatus by mutableStateOf<String?>(null)
+    var updateVersion by mutableStateOf<String?>(null)
+    private var updateNagged = false
+
+    fun checkForUpdate(quiet: Boolean = false) = viewModelScope.launch {
+        if (!settings.configured) { updateStatus = "Pair with the server to check for updates."; return@launch }
+        val local = ca.cyberpunkx.mbs.BuildConfig.VERSION_NAME
+        runCatching { Api.latestApp(settings) }
+            .onSuccess { remote ->
+                updateVersion = remote?.takeIf { ca.cyberpunkx.mbs.data.AppVersion.isNewer(it, local) }
+                updateStatus = when {
+                    remote == null -> "The server has no app uploaded yet (Admin portal → 📲 Phone app)."
+                    updateVersion != null -> "Update available: $local → $remote"
+                    else -> "✓ Up to date ($local)"
+                }
+                if (quiet && updateVersion != null && !updateNagged) { updateNagged = true; toast("App update $remote available: ⚙ Settings → Update now") }
+            }
+            .onFailure { if (!quiet) updateStatus = "Couldn't check for updates: ${it.message}" }
+    }
+
+    /** Download the APK from our server and hand it to Android's installer. */
+    fun installUpdate() = viewModelScope.launch {
+        busy = true
+        val f = File(ctx.cacheDir, "update/DeploymentTeamTools-${updateVersion ?: "latest"}.apk")
+        runCatching { Api.downloadApp(settings, f) }
+            .onSuccess {
+                busy = false
+                val uri = androidx.core.content.FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+                val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setDataAndType(uri, "application/vnd.android.package-archive")
+                    .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { ctx.startActivity(i) }.onFailure { toast("Couldn't open the installer: ${it.message}") }
+            }
+            .onFailure { busy = false; toast("Update download failed: ${it.message}") }
+    }
+
     fun testConnection() = viewModelScope.launch {
         busy = true
         message = runCatching { Api.ping(settings) }.getOrElse { "Can't reach server: ${it.message}" }

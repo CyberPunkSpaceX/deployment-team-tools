@@ -111,6 +111,9 @@ class Auth:
         if "user_id" not in cols:
             c.execute("ALTER TABLE batches ADD COLUMN user_id INTEGER REFERENCES users(id) ON DELETE SET NULL")
             c.commit()
+        if "app_version" not in {r["name"] for r in c.execute("PRAGMA table_info(devices)")}:
+            c.execute("ALTER TABLE devices ADD COLUMN app_version TEXT NOT NULL DEFAULT ''")
+            c.commit()
 
     # ------------------------------------------------------------ users
     def user(self, user_id: int) -> dict | None:
@@ -221,7 +224,7 @@ class Auth:
         return dict(r) if r else None
 
     def list_devices(self, user_id: int | None = None) -> list[dict]:
-        sql = ("SELECT d.id, d.user_id, d.name, d.created_at, d.last_seen, d.revoked, u.username"
+        sql = ("SELECT d.id, d.user_id, d.name, d.created_at, d.last_seen, d.revoked, d.app_version, u.username"
                " FROM devices d JOIN users u ON u.id = d.user_id")
         args: tuple = ()
         if user_id is not None:
@@ -232,6 +235,12 @@ class Auth:
     def revoke_device(self, device_id: int):
         with self.db.lock, self.db.conn:
             self.db.conn.execute("UPDATE devices SET revoked = 1 WHERE id = ?", (device_id,))
+
+    def note_app_version(self, device_id: int, version: str):
+        v = (version or "").strip()[:32]
+        if v:
+            with self.db.lock, self.db.conn:
+                self.db.conn.execute("UPDATE devices SET app_version = ? WHERE id = ? AND app_version != ?", (v, device_id, v))
 
     def from_token(self, token: str) -> Principal | None:
         if not token:

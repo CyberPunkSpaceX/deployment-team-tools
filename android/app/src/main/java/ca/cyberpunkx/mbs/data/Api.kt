@@ -25,7 +25,7 @@ object Api {
 
     suspend fun ping(s: Settings): String = withContext(Dispatchers.IO) {
         val req = Request.Builder().url("${s.serverUrl}/api/v1/ping")
-            .header("Authorization", "Bearer ${s.token}").build()
+            .header("Authorization", "Bearer ${s.token}").header("X-App-Version", ca.cyberpunkx.mbs.BuildConfig.VERSION_NAME).build()
         client.newCall(req).execute().use { r ->
             val body = r.body?.string() ?: "{}"
             if (r.code == 401) throw ApiException("This phone isn't paired (or was revoked). Ask an admin for a new pairing QR.")
@@ -59,6 +59,22 @@ object Api {
 
     private fun authed(s: Settings, path: String) =
         Request.Builder().url("${s.serverUrl}$path").header("Authorization", "Bearer ${s.token}")
+            .header("X-App-Version", ca.cyberpunkx.mbs.BuildConfig.VERSION_NAME)
+
+    /** Newest app version the server offers, or null if none uploaded. */
+    suspend fun latestApp(s: Settings): String? = withContext(Dispatchers.IO) {
+        call(authed(s, "/api/v1/app/latest").build()) { JSONObject(it).optString("version").takeIf { v -> v.isNotBlank() && v != "null" } }
+    }
+
+    /** Download the offered APK into [dest]. */
+    suspend fun downloadApp(s: Settings, dest: File) = withContext(Dispatchers.IO) {
+        val slow = client.newBuilder().readTimeout(5, TimeUnit.MINUTES).build()
+        slow.newCall(authed(s, "/api/v1/app/download").build()).execute().use { r ->
+            if (!r.isSuccessful) throw ApiException(detailOf(r.body?.string() ?: "") ?: "Download failed (HTTP ${r.code})")
+            dest.parentFile?.mkdirs()
+            r.body!!.byteStream().use { inp -> dest.outputStream().use { inp.copyTo(it) } }
+        }
+    }
 
     private fun <T> call(req: Request, parse: (String) -> T): T =
         client.newCall(req).execute().use { r ->
