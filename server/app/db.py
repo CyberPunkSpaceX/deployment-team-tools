@@ -119,13 +119,16 @@ class DB:
         row = self.conn.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
         return self._item(row) if row else None
 
-    def list_items(self, batch_id: int | None = None, q: str = "") -> list[dict]:
+    def list_items(self, batch_id: int | None = None, q: str = "", project_id: int | None = None) -> list[dict]:
         sql = ("SELECT i.*, b.source AS source FROM items i LEFT JOIN batches b ON b.id = i.batch_id"
                " WHERE 1=1")
         args: list = []
         if batch_id is not None:
             sql += " AND i.batch_id = ?"
             args.append(batch_id)
+        if project_id is not None:
+            sql += " AND i.project_id = ?"
+            args.append(project_id)
         if q:
             like = f"%{q}%"
             sql += (" AND (i.serial LIKE ? OR i.mac LIKE ? OR i.model LIKE ? OR i.part_number LIKE ?"
