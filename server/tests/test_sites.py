@@ -5,10 +5,9 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from tests.conftest import PW  # noqa: E402
+from tests.conftest import PW, H  # noqa: E402
 from app.main import PHOTOS_DIR, app
 
-H = {"Authorization": "Bearer tok"}
 c = TestClient(app)
 
 
@@ -19,21 +18,21 @@ def jpeg(color="red"):
 
 
 def make_tree():
-    cl = c.post("/api/v1/clients", json={"name": "Acme Corp"}, headers=H).json()
-    site = c.post("/api/v1/sites", json={"name": "HQ", "parent_id": cl["id"], "extra": "1 Main St"}, headers=H).json()
-    proj = c.post("/api/v1/projects", json={"name": "Wi-Fi refresh", "parent_id": site["id"]}, headers=H).json()
-    room = c.post("/api/v1/rooms", json={"name": "Server Room", "parent_id": site["id"]}, headers=H).json()
+    cl = c.post("/api/v1/clients", json={"name": "Acme Corp"}, headers=H()).json()
+    site = c.post("/api/v1/sites", json={"name": "HQ", "parent_id": cl["id"], "extra": "1 Main St"}, headers=H()).json()
+    proj = c.post("/api/v1/projects", json={"name": "Wi-Fi refresh", "parent_id": site["id"]}, headers=H()).json()
+    room = c.post("/api/v1/rooms", json={"name": "Server Room", "parent_id": site["id"]}, headers=H()).json()
     return cl, site, proj, room
 
 
 def up(phase, **form):
     data = {"phase": phase, **{k: str(v) for k, v in form.items()}}
-    return c.post("/api/v1/photos", data=data, files={"file": ("x.jpg", jpeg(), "image/jpeg")}, headers=H)
+    return c.post("/api/v1/photos", data=data, files={"file": ("x.jpg", jpeg(), "image/jpeg")}, headers=H())
 
 
 def test_photo_naming_rename_and_report():
     cl, site, proj, room = make_tree()
-    assert c.post("/api/v1/clients", json={"name": "acme corp"}, headers=H).status_code == 400  # dup, case-insensitive
+    assert c.post("/api/v1/clients", json={"name": "acme corp"}, headers=H()).status_code == 400  # dup, case-insensitive
     r1 = up("before", project_id=proj["id"], room_id=room["id"]).json()
     r2 = up("before", project_id=proj["id"], room_id=room["id"]).json()
     r3 = up("after", project_id=proj["id"], room_id=room["id"]).json()
@@ -43,7 +42,7 @@ def test_photo_naming_rename_and_report():
     assert (PHOTOS_DIR / r1["path"]).exists()
 
     # tree has the photo count
-    t = c.get("/api/v1/tree", headers=H).json()["clients"]
+    t = c.get("/api/v1/tree", headers=H()).json()["clients"]
     assert t[0]["sites"][0]["projects"][0]["photo_count"] == 3
 
     # rename the room -> files move and rename
@@ -67,11 +66,11 @@ def test_photo_naming_rename_and_report():
 
 
 def test_scan_with_label_photo_and_project():
-    cl = c.post("/api/v1/clients", json={"name": "Globex"}, headers=H).json()
-    site = c.post("/api/v1/sites", json={"name": "Plant 2", "parent_id": cl["id"]}, headers=H).json()
-    proj = c.post("/api/v1/projects", json={"name": "Switch swap", "parent_id": site["id"]}, headers=H).json()
-    room = c.post("/api/v1/rooms", json={"name": "MDF", "parent_id": site["id"]}, headers=H).json()
-    b = c.post("/api/v1/scans", headers=H, json={
+    cl = c.post("/api/v1/clients", json={"name": "Globex"}, headers=H()).json()
+    site = c.post("/api/v1/sites", json={"name": "Plant 2", "parent_id": cl["id"]}, headers=H()).json()
+    proj = c.post("/api/v1/projects", json={"name": "Switch swap", "parent_id": site["id"]}, headers=H()).json()
+    room = c.post("/api/v1/rooms", json={"name": "MDF", "parent_id": site["id"]}, headers=H()).json()
+    b = c.post("/api/v1/scans", headers=H(), json={
         "source": "Pixel", "project_id": proj["id"], "room_id": room["id"],
         "devices": [{"serial": "LBL-1", "model": "C9300"}]}).json()
     ph = up("label", batch_id=b["batch_id"]).json()
@@ -88,22 +87,22 @@ def test_bad_uploads():
     assert up("label").status_code == 400                      # no batch
     assert up("before").status_code == 400                     # no project
     r = c.post("/api/v1/photos", data={"phase": "before", "project_id": "1"},
-               files={"file": ("x.jpg", b"not an image", "image/jpeg")}, headers=H)
+               files={"file": ("x.jpg", b"not an image", "image/jpeg")}, headers=H())
     assert r.status_code == 400
-    assert c.post("/api/v1/sites", json={"name": "Orphan"}, headers=H).status_code == 400  # no parent
+    assert c.post("/api/v1/sites", json={"name": "Orphan"}, headers=H()).status_code == 400  # no parent
 
 
 def test_notes_crud_and_report():
-    cl = c.post("/api/v1/clients", json={"name": "Initech"}, headers=H).json()
-    site = c.post("/api/v1/sites", json={"name": "Tower", "parent_id": cl["id"]}, headers=H).json()
-    proj = c.post("/api/v1/projects", json={"name": "TPS cabling", "parent_id": site["id"]}, headers=H).json()
-    room = c.post("/api/v1/rooms", json={"name": "Basement", "parent_id": site["id"]}, headers=H).json()
-    n = c.post("/api/v1/notes", json={"text": "Stapler missing", "project_id": proj["id"], "room_id": room["id"], "source": "Pixel"}, headers=H)
+    cl = c.post("/api/v1/clients", json={"name": "Initech"}, headers=H()).json()
+    site = c.post("/api/v1/sites", json={"name": "Tower", "parent_id": cl["id"]}, headers=H()).json()
+    proj = c.post("/api/v1/projects", json={"name": "TPS cabling", "parent_id": site["id"]}, headers=H()).json()
+    room = c.post("/api/v1/rooms", json={"name": "Basement", "parent_id": site["id"]}, headers=H()).json()
+    n = c.post("/api/v1/notes", json={"text": "Stapler missing", "project_id": proj["id"], "room_id": room["id"], "source": "Pixel"}, headers=H())
     assert n.status_code == 200
     nid = n.json()["id"]
-    assert c.patch(f"/api/v1/notes/{nid}", json={"text": "Stapler found", "project_id": proj["id"], "room_id": room["id"]}, headers=H).json()["text"] == "Stapler found"
-    assert c.post("/api/v1/notes", json={"text": "  ", "project_id": proj["id"]}, headers=H).status_code == 400
-    assert len(c.get(f"/api/v1/projects/{proj['id']}/notes", headers=H).json()["notes"]) == 1
+    assert c.patch(f"/api/v1/notes/{nid}", json={"text": "Stapler found", "project_id": proj["id"], "room_id": room["id"]}, headers=H()).json()["text"] == "Stapler found"
+    assert c.post("/api/v1/notes", json={"text": "  ", "project_id": proj["id"]}, headers=H()).status_code == 400
+    assert len(c.get(f"/api/v1/projects/{proj['id']}/notes", headers=H()).json()["notes"]) == 1
     c.post("/login", data={"username": "admin", "password": PW})
     rep = c.get(f"/projects/{proj['id']}/report").text
     assert "Stapler found" in rep and "Basement" in rep

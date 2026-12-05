@@ -58,3 +58,26 @@ td img.label { width:64px; height:48px; object-fit:cover; border-radius:4px; }
 .notebox .actions { margin:6px 0 12px; }
 .note { border-left:3px solid var(--acc); padding:4px 10px; margin:8px 0; background:var(--panel); border-radius:4px; }
 .note a { cursor:pointer; margin-left:6px; } .notetext { white-space:pre-wrap; }
+/* v3: navigation, cards, admin */
+header .brand { font-size:18px; font-weight:700; color:var(--acc); text-decoration:none; }
+.crumbs { font-size:13px; color:var(--muted); margin:4px 0 8px; } .crumbs a { color:var(--acc); text-decoration:none; }
+main h2 { margin:6px 0; }
+.cards { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:12px; margin-top:12px; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:4px; text-decoration:none; color:var(--text); }
+.cards .card { width:auto; min-width:0; }
+a.card:hover { border-color:var(--acc); transform:translateY(-1px); }
+.card .ico { font-size:28px; } .card.big { min-height:120px; } .card.global { border-color:var(--acc); background:linear-gradient(135deg,#0f2733,#121826); }
+.card.wide { max-width:640px; }
+nav.tabs { display:flex; gap:6px; border-bottom:1px solid var(--line); margin:12px 0; padding-bottom:6px; flex-wrap:wrap; }
+table.list { min-width:0; } table.list td, table.list th { vertical-align:middle; }
+tr.off td { opacity:.5; }
+.pill { border-radius:999px; padding:1px 8px; font-size:12px; font-weight:600; } .pill.admin { background:#7c3aed; } .pill.deployer { background:#0e7490; }
+dialog label { display:grid; gap:4px; margin:8px 0; } dialog label.inline { display:flex; gap:8px; align-items:center; }
+dialog { max-width:560px; width:92vw; } .access { max-height:300px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:6px 10px; }
+.qr { background:white; padding:10px; border-radius:8px; width:max-content; margin:10px auto; } .qr svg { width:260px; height:260px; display:block; }
+details.tree { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:8px 0; }
+.lvl { margin-left:18px; padding:2px 0; }
+.mini { font-size:12px; margin-left:6px; } .mini a, [data-add] { cursor:pointer; color:var(--acc); margin-left:4px; font-size:12px; }
+.access label { display:inline-flex; gap:6px; align-items:center; margin:2px 0; } .access input[type=checkbox] { width:auto; margin:0; }
+.access summary { list-style-position:outside; } .access .lvl { margin-left:18px; }
+td.nowrap { white-space:nowrap; } td.nowrap button { margin-left:6px; }

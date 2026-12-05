@@ -4,7 +4,7 @@
 # - SQLite lives on a LOCAL volume, so the service is pinned to one node.
 # - First login is admin / admin and the app forces a password change before anything else works.
 # - Create the photo folder first:  mkdir -p /mnt/gluster/deployment-team-tools/photos && chown 1000:1000 /mnt/gluster/deployment-team-tools/photos
-# - The phone API token is generated on first start and shown as a pairing QR in the web UI.
+# - Each phone is paired from the web UI (📱 Pair my phone) and gets its own revocable token.
 version: "3.8"
 
 services:

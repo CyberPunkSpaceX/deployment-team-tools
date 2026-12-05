@@ -1,0 +1,160 @@
+# How to use Deployment Team Tools (with pictures)
+
+A field guide for the web app at **https://tools.cyberpunkx.ca**. Every screenshot below comes from the built-in
+sample data, so you can follow along without touching a real client. Nobody gets hurt. Probably.
+
+---
+
+## 1. Log in (and change the password)
+
+![Login](img/01-login.png)
+
+1. Open **https://tools.cyberpunkx.ca**.
+2. Type your **username** and **password** and click **Log in**.
+   Brand new install? It's **admin / admin**.
+
+![Change password](img/02-change-password.png)
+
+3. The first login (and any login with a temporary password) forces a new password: at least **10 characters**,
+   not `admin`, `password` or your username. Type the old one once and the new one twice, then **Change password**.
+   Until you do, the rest of the app and every phone of yours stay locked.
+
+---
+
+## 2. Load the sample data (admins, optional)
+
+![Sample data tab](img/04-admin-sample.png)
+
+1. Click **🛠 Admin portal** in the top bar, then the **🧪 Sample data** tab.
+2. Click **Load sample data**. You get "Sample Co (demo)" with two sites, three projects, rooms, before/after photos,
+   six scanned devices with label photos and a few notes.
+3. Done playing? Same tab, **Remove sample data**. Its photos go to the `_Deleted` folder, everything else vanishes.
+
+---
+
+## 3. Pick a client, then a site
+
+![Pick a client](img/05-pick-client.png)
+
+The home page always starts with **Pick a client**. Click one.
+
+![Pick a site](img/06-pick-site.png)
+
+Now pick the **site** you're working at.
+
+---
+
+## 4. Global or one project?
+
+![Global or project](img/07-global-or-project.png)
+
+- **🌐 Global**: everything at this site, all projects combined: project list, every scan, every note.
+- **📁 A project**: one visit/job, with its rooms, photos, scans and notes.
+
+### Global view
+
+![Global projects](img/08-global-projects.png)
+
+![Global scans](img/09-global-scans.png)
+
+The **All scans at this site** tab lists every scanned device across all projects. **⬇ Site scans Excel** exports
+the lot.
+
+![Global notes](img/10-global-notes.png)
+
+**All notes** shows every note from every project at the site, newest first.
+
+### Project view: rooms and photos
+
+![Project photos](img/11-project-photos.png)
+
+1. Each room has a **Before** and an **After** cell.
+2. Click **＋ Before** / **＋ After** to pick photos, or just **drag photos onto the cell**.
+3. Files are filed into `Client/Site/Project/Room/` and renamed like
+   `Sample Co (demo) - Head Office - 2026-12 Wi-Fi refresh - IDF 2 - Before - 001.jpg`. No more `IMG_4471.jpg`.
+4. **＋ Room** adds a room to the site (every project at that site reuses it).
+5. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
+   **✓ Mark done**.
+
+### Project view: scans
+
+![Project scans](img/12-project-scans.png)
+
+Every box you scanned with the phone, with a thumbnail of the label. Click any cell to fix it (Enter saves).
+**DUP** means that serial or MAC already exists in another row. Tick rows and **🗑 Delete selected** to remove them.
+
+### Project view: notes
+
+![Project notes](img/13-project-notes.png)
+
+Type a note, or click **🎙 Dictate** and talk (Chrome/Edge; your browser asks for the microphone the first time).
+Pick a room or leave it as **General**, then **Save note**.
+
+---
+
+## 5. Admin portal: users
+
+![Users](img/14-admin-users.png)
+
+![New user](img/15-new-user.png)
+
+1. **🛠 Admin portal → 👥 Users → ＋ New user**.
+2. Fill in **Username**, **Display name** and a **Temporary password** (8+ characters; they must change it on first login).
+3. Pick a **Role**:
+   - **Admin**: sees everything and gets the Admin portal.
+   - **Deployer**: sees only what you tick under **Access**.
+4. Under **Access**, tick a whole **client** (all its sites and projects, and they can add new projects there) or
+   just individual **projects**.
+5. **Save**. To change someone later, click **Edit** (you can also reset their password or untick **Active**, which
+   locks them out and revokes their phones).
+
+Here's what a deployer who only has one project sees:
+
+![Deployer view](img/19-deployer-view.png)
+
+No Admin portal, no other clients, no other projects. Need-to-know, like a good heist.
+
+---
+
+## 6. Pair a phone
+
+![Pair my phone](img/18-pair-phone.png)
+
+1. Click **📱 Pair my phone** in the top bar (or, as an admin, **📱 Pair phone** next to someone on the Users tab
+   to pair a phone for them).
+2. Give the phone a name and click **Create pairing QR**.
+3. On the phone: open **Deployment Team Tools → ⚙ Settings → 📷 Scan pairing QR** and point it at the screen.
+4. The phone says **Connected as &lt;user&gt; (&lt;role&gt;)**. It sees exactly what that user sees.
+
+The QR is shown once. Lost it? Make another one.
+
+![Paired phones](img/16-admin-phones.png)
+
+**🛠 Admin portal → 📱 Paired phones** lists every phone. Phone lost, stolen or dropped in a riser? **Revoke**
+kills its key instantly.
+
+---
+
+## 7. Clients, sites, projects and rooms
+
+![Clients and sites](img/17-admin-clients.png)
+
+**🛠 Admin portal → 🏷 Clients & sites**:
+
+- **＋ Client**, then **＋ site** on the client, **＋ project** / **＋ room** on the site.
+- **✎** renames (photo folders and file names follow along), **✕** deletes (photos are moved to `_Deleted`, not
+  destroyed).
+
+---
+
+## Cheat sheet
+
+| I want to… | Go to |
+|---|---|
+| Work on a job | Home → client → site → project |
+| See everything at a site | Home → client → site → 🌐 Global |
+| Export scans to Excel | Project or Global → ⬇ Excel |
+| Give the client a before/after report | Project → 📄 Client report |
+| Add a teammate | 🛠 Admin portal → Users → ＋ New user |
+| Pair a phone | 📱 Pair my phone |
+| Kill a lost phone | 🛠 Admin portal → Paired phones → Revoke |
