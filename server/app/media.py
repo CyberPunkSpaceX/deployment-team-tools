@@ -25,3 +25,15 @@ def make_thumb(data: bytes, side: int = 360) -> bytes:
     out = io.BytesIO()
     im.save(out, "JPEG", quality=75)
     return out.getvalue()
+
+
+def clean_signature(data: bytes, max_side: int = 1200) -> bytes:
+    """A drawn signature: any image in, small RGBA PNG out (transparent strokes stay transparent)."""
+    im = Image.open(io.BytesIO(data))
+    im.load()
+    if im.mode not in ("RGBA", "LA", "RGB", "L"):
+        im = im.convert("RGBA")
+    im.thumbnail((max_side, max_side))
+    out = io.BytesIO()
+    im.save(out, "PNG", optimize=True)
+    return out.getvalue()

@@ -86,6 +86,7 @@ fun TasksScreen(vm: AppViewModel) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SitePicker(vm)
         TimeCard(vm)
+        if (ready) OutlinedButton(onClick = { vm.screen = Screen.SIGN }, modifier = Modifier.fillMaxWidth()) { Text("✍ Client sign-off") }
         OutlinedTextField(value = title, onValueChange = { title = it.take(300) }, singleLine = true,
             label = { Text("New task" + (vm.selection.room(vm.tree)?.let { " in ${it.name}" } ?: "")) },
             placeholder = { Text("e.g. Mount AP in Room 101") }, modifier = Modifier.fillMaxWidth())

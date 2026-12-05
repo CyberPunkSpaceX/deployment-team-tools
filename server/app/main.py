@@ -35,6 +35,7 @@ from .seed import load_sample, remove_sample
 from .sharepoint import GraphError, SharePoint, data_uri
 from .sites import Sites, clean
 from .timelog import TimeLog
+from .signoff import SignOffs
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -57,6 +58,7 @@ db = DB(DATA_DIR / "scanner.db")
 PHOTOS_DIR = Path(os.environ.get("PHOTOS_DIR", str(DATA_DIR / "photos")))
 sites = Sites(db, PHOTOS_DIR)
 timelog = TimeLog(db)
+signoffs = SignOffs(db)
 auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
 THUMBS = DATA_DIR / "thumbs"
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -678,7 +680,8 @@ def project_report(project_id: int, time: int = 1, p: Principal = Depends(web_us
     items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (project_id,))]
     return render_report(ctx, rooms, sites.photos(project_id=project_id), items_, sites.notes(project_id),
                          tasks=sites.tasks(project_id),
-                         time=timelog.totals(timelog.entries(project_id)) if time else None)
+                         time=timelog.totals(timelog.entries(project_id)) if time else None,
+                         signoff=_signoff_for_report(project_id))
 
 
 @app.get("/projects/{project_id}/photos.zip")
@@ -923,6 +926,63 @@ def time_xlsx(project_id: int, p: Principal = Depends(current)):
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
+# ================================================================ client sign-off
+class SignIn(BaseModel):
+    name: str = Field(..., max_length=120)
+    title: str = Field("", max_length=120)
+    comment: str = Field("", max_length=2000)
+    image: str = Field(..., max_length=3_000_000)    # data:image/png;base64,...
+    mark_done: bool = False
+
+
+def _signoff_for_report(pid: int, inline: bool = False) -> dict | None:
+    s = signoffs.latest(pid)
+    if not s:
+        return None
+    s["src"] = data_uri(s.pop("png"), "image/png") if inline else f"/api/v1/signoffs/{s['id']}.png"
+    return s
+
+
+@app.get("/api/v1/projects/{project_id}/signoffs")
+def list_signoffs(project_id: int, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    return {"signoffs": signoffs.list(project_id)}
+
+
+@app.post("/api/v1/projects/{project_id}/signoffs")
+def add_signoff(project_id: int, body: SignIn, p: Principal = Depends(current)):
+    need_project(p, project_id)
+    try:
+        s = signoffs.add(project_id, body.name, body.title, body.comment, body.image, p.username,
+                         "phone" if p.device_id else "web")
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    if body.mark_done:
+        sites.rename("project", project_id, sites.project_ctx(project_id)["project"], None, "done")
+    return s
+
+
+@app.get("/api/v1/signoffs/{sid}.png")
+def signoff_png(sid: int, p: Principal = Depends(current)):
+    s = signoffs.get(sid)
+    if not s:
+        raise HTTPException(404, "No such sign-off")
+    need_project(p, s["project_id"])
+    return Response(s["png"], media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
+
+
+@app.delete("/api/v1/signoffs/{sid}")
+def delete_signoff(sid: int, p: Principal = Depends(web_user)):
+    s = signoffs.get(sid)
+    if not s:
+        raise HTTPException(404, "No such sign-off")
+    need_project(p, s["project_id"])
+    if not p.is_admin:
+        raise HTTPException(403, "Only an admin can remove a client's signature")
+    signoffs.delete(sid)
+    return {"ok": True}
+
+
 # ================================================================ checklist templates
 class TemplateIn(BaseModel):
     name: str = Field(..., max_length=100)
@@ -1064,7 +1124,8 @@ def _project_files(pid: int) -> list[tuple[str, str, bytes]]:
                 return ""
         items_ = [dict(r) for r in db.conn.execute("SELECT * FROM items WHERE project_id = ? ORDER BY room_id, id", (pid,))]
         html = render_report(ctx, rooms, photos, items_, notes, img_src=src, tasks=tasks,
-                             time=timelog.totals(timelog.entries(pid)))
+                             time=timelog.totals(timelog.entries(pid)),
+                             signoff=_signoff_for_report(pid, inline=True))
         out.append(("report", f"Client report - {tag}.html", html.encode()))
     return out
 

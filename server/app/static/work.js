@@ -257,6 +257,41 @@ async function timePane() {
   });
 }
 
+// ---------------------------------------------------------------- client sign-off (finger, stylus or mouse)
+function signDialog() {
+  let d = $('#signDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'signDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<h3>✍ Client sign-off: ${esc(PROJECT.name)}</h3>
+    <p class="muted small">Hand the screen to the client. They sign below to accept the work; it goes at the end of the 📄 Client report.</p>
+    <canvas id="sigPad" width="700" height="220"></canvas>
+    <div class="actions"><button class="secondary small" id="sigClear">Clear</button></div>
+    <div class="signform">
+      <input id="sigName" placeholder="Client's name" maxlength="120">
+      <input id="sigTitle" placeholder="Title (optional), e.g. IT Manager" maxlength="120">
+      <textarea id="sigComment" rows="2" placeholder="Comment (optional)" maxlength="2000"></textarea>
+      <label class="inline"><input type="checkbox" id="sigDone" ${PROJECT.status === 'done' ? '' : 'checked'}> Mark the project done</label>
+    </div>
+    <div class="actions"><button id="sigSave">Save signature</button><form method="dialog"><button class="secondary">Cancel</button></form></div>`;
+  d.showModal();
+  const cv = $('#sigPad'), ctx = cv.getContext('2d');
+  ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#111';
+  let drawing = false, inked = false;
+  const pos = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * cv.width / r.width, (e.clientY - r.top) * cv.height / r.height]; };
+  cv.onpointerdown = (e) => { drawing = true; cv.setPointerCapture(e.pointerId); ctx.beginPath(); ctx.moveTo(...pos(e)); };
+  cv.onpointermove = (e) => { if (!drawing) return; ctx.lineTo(...pos(e)); ctx.stroke(); inked = true; };
+  cv.onpointerup = cv.onpointercancel = () => { drawing = false; };
+  $('#sigClear').onclick = () => { ctx.clearRect(0, 0, cv.width, cv.height); inked = false; };
+  $('#sigSave').onclick = async () => {
+    if (!inked) return alert('No signature yet. A blank line is not legally binding, even in IT.');
+    if (!$('#sigName').value.trim()) return alert("Type the client's name.");
+    try {
+      await post(`/api/v1/projects/${PID}/signoffs`, { name: $('#sigName').value, title: $('#sigTitle').value, comment: $('#sigComment').value,
+        image: cv.toDataURL('image/png'), mark_done: $('#sigDone').checked });
+      d.close(); reload();
+    } catch (e) { alert(e.message); }
+  };
+}
+
 $('#fileInput').addEventListener('change', (e) => { if (uploadTarget) upload(uploadTarget, e.target.files); e.target.value = ''; });
 
 let editingNote = null;
@@ -317,8 +352,14 @@ function header() {
     <a class="btn" href="/projects/${PID}/report" target="_blank">📄 Client report</a>
     <a class="btn secondary" href="/projects/${PID}/photos.zip">⬇ Photos zip</a>
     <a class="btn secondary" href="/export.xlsx?project_id=${PID}">⬇ Scans Excel</a>
+    <button class="secondary" id="signBtn">✍ Client sign-off</button>
     <button class="secondary" id="toggleDone">${PROJECT.status === 'done' ? '↺ Reopen' : '✓ Mark done'}</button>`
     : `<a class="btn secondary" href="/export.xlsx?site_id=${SID}">⬇ Site scans Excel</a>`;
+  if ($('#signBtn')) $('#signBtn').onclick = signDialog;
+  if (PROJECT) api(`/api/v1/projects/${PID}/signoffs`).then(({ signoffs }) => {
+    const s = signoffs[0];
+    if (s) $('#sub').innerHTML += ` · <span class="signed" title="${esc(s.comment)}">✍ Signed off by ${esc(s.name)} on ${esc(s.signed_at.slice(0, 10))}</span>`;
+  });
   if ($('#toggleDone')) $('#toggleDone').onclick = async () => { await patch(`/api/v1/projects/${PID}`, { name: PROJECT.name, status: PROJECT.status === 'done' ? 'active' : 'done' }); reload(); };
   return true;
 }
