@@ -61,3 +61,12 @@ def test_ui_requires_login():
     c2 = TestClient(app)
     assert c2.get("/api/items").status_code == 401
     assert c2.get("/", follow_redirects=False).status_code == 303
+
+
+def test_pairing_qr_is_a_friendly_link():
+    r = c.post("/api/pair", json={"name": "camera test"}).json()
+    assert r["app_link"].startswith("dtt://pair?url=")
+    page = c.get("/pair-phone")
+    assert page.status_code == 200 and "Open in the app" in page.text
+    token = r["app_link"].split("token=")[1]
+    assert c.get("/api/v1/ping", headers={"Authorization": f"Bearer {token}"}).json()["ok"]

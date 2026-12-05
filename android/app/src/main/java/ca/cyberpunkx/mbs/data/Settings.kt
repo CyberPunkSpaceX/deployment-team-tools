@@ -34,8 +34,9 @@ data class Settings(
                 .apply()
         }
 
-        /** Pairing QR from the web app: {"mbs":1,"url":"https://...","token":"..."} */
-        fun fromPairingPayload(raw: String): Pair<String, String>? = runCatching {
+        /** Pairing QR/link from the web app: https://host/pair-phone#token, dtt://pair?..., or the
+         *  older JSON {"mbs":1,"url":"https://...","token":"..."}. */
+        fun fromPairingPayload(raw: String): Pair<String, String>? = PairLink.parse(raw) ?: runCatching {
             val o = JSONObject(raw)
             if (o.optInt("mbs") != 1) return null
             val url = o.getString("url").trim().trimEnd('/')

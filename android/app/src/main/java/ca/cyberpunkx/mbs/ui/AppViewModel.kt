@@ -87,7 +87,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         settings = Settings.load(ctx)
     }
 
+    /** A pairing link opened from outside the app (browser button): ask before trusting it. */
+    var pendingPair by mutableStateOf<Pair<String, String>?>(null)
+
     fun pairWith(url: String, token: String) {
+        pendingPair = null
         saveSettings(settings.copy(serverUrl = url, token = token))
         toast("Paired with $url")
         screen = Screen.SETTINGS

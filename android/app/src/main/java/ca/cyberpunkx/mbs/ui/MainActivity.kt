@@ -1,6 +1,9 @@
 package ca.cyberpunkx.mbs.ui
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.compose.material3.AlertDialog
+import ca.cyberpunkx.mbs.data.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -39,6 +42,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent { AppTheme { App(vm) } }
+        if (savedInstanceState == null) handleLink(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleLink(intent)
+    }
+
+    /** dtt://pair?url=...&token=... from the web app's "Open in app" button. */
+    private fun handleLink(intent: Intent?) {
+        val data = intent?.data?.toString() ?: return
+        Settings.fromPairingPayload(data)?.let { vm.pendingPair = it }
+        setIntent(Intent(intent).setData(null))
     }
 
     override fun onResume() {
@@ -70,6 +86,16 @@ fun App(vm: AppViewModel) {
             Screen.PAIR -> Screen.SETTINGS
             else -> Screen.CAMERA
         }
+    }
+
+    vm.pendingPair?.let { (url, token) ->
+        AlertDialog(
+            onDismissRequest = { vm.pendingPair = null },
+            title = { Text("Pair this phone?") },
+            text = { Text("Connect to $url? Only say yes if you just tapped \"Open in app\" on your own Deployment Team Tools page.") },
+            confirmButton = { TextButton(onClick = { vm.pairWith(url, token) }) { Text("Pair") } },
+            dismissButton = { TextButton(onClick = { vm.pendingPair = null }) { Text("Cancel") } },
+        )
     }
 
     Scaffold(

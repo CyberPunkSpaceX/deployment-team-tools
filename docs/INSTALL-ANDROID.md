@@ -23,6 +23,8 @@ open the repo → **Actions** tab → **Android APK** → newest green run → s
 1. On your computer, open the web app and log in. The very first login is **admin / admin**, and it makes you pick a new password before anything else (the phone can't pair until you do).
 2. Click **📱 Pair my phone** (top bar), give the phone a name, then **Create pairing QR**. Admins can also pair a phone for someone else under **🛠 Admin portal → Users → 📱 Pair**. Each phone gets its own QR; it's shown once, so pair right away.
 3. On the phone tap **⚙** (top right) → **📷 Scan pairing QR** and point the camera at the screen.
+   Scanned it with the normal camera app instead? No harm: it opens a page with an **Open in the app and pair** button.
+   Browsing the web app on the phone itself? Tap **📱 Reading this on the phone itself? Open in app** under the QR. The app asks *Pair this phone?*, tap **Pair**.
 4. You'll see "Paired with https://…" and then "Connected as <user> (<role>)". Done. A deployer's phone only sees the clients and projects assigned to that deployer.
 
 Upgrading from the single shared token? Old pairings stop working: pair each phone again with the steps above. Lost a phone? **🛠 Admin portal → Paired phones → Revoke**.
