@@ -277,7 +277,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteAction(id: String) {
         val a = actions.all().firstOrNull { it.optString("local_id") == id } ?: return
         actions.remove(id)
-        if (a.optString("type") == "timer_start" && timer?.optLong("id") == a.optLong("temp_id")) setTimer(null)
+        if (a.optString("type") == "timer_start" && timer?.optLong("id") == a.optLong("temp_id")) saveTimer(null)
         if (a.optString("type") == "create") refreshTree()
         refreshOutboxCount(); loadTasks()
     }
@@ -541,7 +541,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var timeTotals by mutableStateOf<JSONObject?>(null)
 
-    private fun setTimer(t: JSONObject?) { timer = t; cache.put("timer", t?.toString()) }
+    private fun saveTimer(t: JSONObject?) { timer = t; cache.put("timer", t?.toString()) }
 
     private fun pendingTimerActions() = actions.all().any { it.optString("type").startsWith("timer") && !it.has("error") }
 
@@ -552,7 +552,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             timer = cache.get("timer")?.let { runCatching { JSONObject(it) }.getOrNull() }
         } else {
             runCatching { Api.myTimer(settings) }
-                .onSuccess { setTimer(it); offline = false }
+                .onSuccess { saveTimer(it); offline = false }
                 .onFailure { offline = it.isOffline(); timer = cache.get("timer")?.let { c -> runCatching { JSONObject(c) }.getOrNull() } }
         }
         val real = ids.resolve(selection.projectId)
@@ -570,7 +570,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val temp = ids.newTemp()
         queue("timer_start", JSONObject().put("project_id", s.projectId).put("kind", kind).put("at", now)
             .put("day", java.time.LocalDate.now().toString()).put("temp_id", temp).apply { if (odoStart != null) put("odo_start", odoStart) })
-        setTimer(JSONObject().put("id", temp).put("project_id", s.projectId).put("kind", kind)
+        saveTimer(JSONObject().put("id", temp).put("project_id", s.projectId).put("kind", kind)
             .put("started_at", java.time.Instant.ofEpochMilli(now).toString()).put("project", s.label(tree)).put("pending", true)
             .apply { if (odoStart != null) put("odo_start", odoStart) })
         toast(if (kind == "travel") "🚗 Travel timer started. Eyes on the road." else "🛠 On-site timer started")
@@ -586,7 +586,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             .recoverCatching { java.time.Instant.parse(t.optString("started_at")).toEpochMilli() }.getOrNull()
         val mins = if (started != null) ((now - started) / 60_000).toInt() else 0
         val dist = km ?: if (odoEnd != null && t.has("odo_start")) odoEnd - t.optDouble("odo_start") else null
-        setTimer(null)
+        saveTimer(null)
         toast("⏹ Logged ${mins / 60}h ${"%02d".format(mins % 60)}m" + if (dist != null && dist > 0) " · ${"%.1f".format(dist)} km" else "")
         sync()
     }
