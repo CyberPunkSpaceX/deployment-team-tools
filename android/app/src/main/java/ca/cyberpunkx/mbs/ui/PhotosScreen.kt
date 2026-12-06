@@ -85,7 +85,7 @@ fun PhotosScreen(vm: AppViewModel) {
     LaunchedEffect(Unit) { vm.refreshTree() }
 
     val s = vm.selection
-    val ready = s.projectId > 0
+    val ready = s.projectId != 0L
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SitePicker(vm)
 

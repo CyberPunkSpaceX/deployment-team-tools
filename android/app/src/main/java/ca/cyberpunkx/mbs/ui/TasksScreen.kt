@@ -79,7 +79,7 @@ fun TasksScreen(vm: AppViewModel) {
     }
 
     LaunchedEffect(vm.selection.projectId) { vm.loadTasks(); vm.loadTime() }
-    val ready = vm.selection.projectId > 0
+    val ready = vm.selection.projectId != 0L
     val roomNames = vm.selection.site(vm.tree)?.rooms?.associate { it.id to it.name }.orEmpty()
     val today = LocalDate.now().toString()
 
@@ -144,6 +144,7 @@ private fun TaskCard(t: JSONObject, rooms: Map<Long, String>, today: String, vm:
                     due.takeIf { it.isNotBlank() && !done }?.let { "📅 $it" + if (late) " (late)" else "" },
                     if (t.optLong("photo_id") > 0) "📷 proof" else null,
                     if (t.optBoolean("pending_proof")) "⏳ proof uploading" else null,
+                    if (t.optBoolean("pending")) "⏳ saved on phone" else null,
                 ).joinToString(" · ")
                 if (meta.isNotBlank()) Text(meta, style = MaterialTheme.typography.labelSmall,
                     color = if (late) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant)
@@ -181,12 +182,12 @@ private fun TimeCard(vm: AppViewModel) {
                     if (!here) " on ${t.optString("project")}" else "", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { if (t.optString("kind") == "travel") askKm = true else vm.stopTimer(null, null) }) { Text("⏹ Stop") }
-                    if (!here && pid > 0) OutlinedButton(onClick = { vm.startTimer("work", null) }) { Text("Switch to this project") }
+                    if (!here && pid != 0L) OutlinedButton(onClick = { vm.startTimer("work", null) }) { Text("Switch to this project") }
                 }
             } else {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { vm.startTimer("work", null) }, enabled = pid > 0) { Text("▶ On site") }
-                    OutlinedButton(onClick = { odo = ""; askOdo = "travel" }, enabled = pid > 0) { Text("🚗 Travel") }
+                    Button(onClick = { vm.startTimer("work", null) }, enabled = pid != 0L) { Text("▶ On site") }
+                    OutlinedButton(onClick = { odo = ""; askOdo = "travel" }, enabled = pid != 0L) { Text("🚗 Travel") }
                 }
             }
         }

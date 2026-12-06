@@ -69,7 +69,7 @@ fun ReviewScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
         }
-        if (vm.selection.projectId > 0) {
+        if (vm.selection.projectId != 0L) {
             item {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     androidx.compose.material3.Switch(vm.attachScanToRoom, { vm.attachScanToRoom = it })

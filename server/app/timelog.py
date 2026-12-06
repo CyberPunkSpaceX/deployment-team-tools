@@ -6,7 +6,7 @@ phone/browser, so a 23:30 job doesn't land on tomorrow's timesheet.
 """
 import io
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -39,6 +39,28 @@ def _mins(start: str, end: str) -> int:
 
 def _today() -> str:
     return datetime.now(timezone.utc).date().isoformat()
+
+
+def when(at: str | None, floor: str = "") -> str:
+    """The moment a phone says something happened (it was offline then), sanity-checked: at most a week back,
+    never in the future, never before `floor` (a timer can't stop before it started). '' = now."""
+    ts = now()
+    if not at:
+        return max(ts, floor) if floor else ts
+    try:
+        t = datetime.fromisoformat(at.replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError("Time must be ISO 8601, e.g. 2026-12-05T14:30:00Z") from e
+    if t.tzinfo is None:
+        t = t.replace(tzinfo=timezone.utc)
+    t = t.astimezone(timezone.utc).replace(microsecond=0)
+    cur = datetime.fromisoformat(ts)
+    if t > cur:
+        t = cur
+    if t < cur - timedelta(days=7):
+        raise ValueError("That time is more than a week ago. Add it as a typed-in entry instead.")
+    out = t.isoformat()
+    return max(out, floor) if floor else out
 
 
 def fmt_hm(minutes: int) -> str:
@@ -97,12 +119,12 @@ class TimeLog:
 
     # ------------------------------------------------------------ timers
     def start(self, project_id: int, kind: str, user_id: int, username: str, day: str = "",
-              odo_start: float | None = None, source: str = "") -> dict:
+              odo_start: float | None = None, source: str = "", at: str = "") -> dict:
         self._check(kind, day, None, odo_start, None)
+        ts = when(at)
         stopped = self.running(user_id)
         if stopped:
-            self.stop(stopped["id"])
-        ts = now()
+            self.stop(stopped["id"], at=ts)
         with self.db.lock, self.c:
             eid = self.c.execute(
                 "INSERT INTO time_entries(project_id, kind, user_id, username, day, started_at, odo_start, source,"
@@ -112,7 +134,8 @@ class TimeLog:
         e["stopped"] = stopped["id"] if stopped else None
         return e
 
-    def stop(self, eid: int, km: float | None = None, odo_end: float | None = None, note: str | None = None) -> dict:
+    def stop(self, eid: int, km: float | None = None, odo_end: float | None = None, note: str | None = None,
+             at: str = "") -> dict:
         e = self._one(eid)
         if not e:
             raise KeyError("entry")
@@ -121,7 +144,7 @@ class TimeLog:
         self._check(None, None, km, e["odo_start"], odo_end)
         if km is None and odo_end is not None and e["odo_start"] is not None:
             km = odo_end - e["odo_start"]
-        ts = now()
+        ts = when(at, floor=e["started_at"])
         with self.db.lock, self.c:
             self.c.execute("UPDATE time_entries SET ended_at = ?, minutes = ?, km = ?, odo_end = ?, note = ?, updated_at = ?"
                            " WHERE id = ?", (ts, _mins(e["started_at"], ts), round(km or e["km"] or 0, 1), odo_end,

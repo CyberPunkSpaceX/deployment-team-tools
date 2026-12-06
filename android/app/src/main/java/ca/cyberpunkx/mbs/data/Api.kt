@@ -14,7 +14,15 @@ import java.util.concurrent.TimeUnit
 
 data class SendResult(val batchId: Long, val count: Int, val duplicates: Int, val warnings: List<String> = emptyList())
 
-class ApiException(msg: String) : Exception(msg)
+/** code = HTTP status (0 = never reached the server). */
+class ApiException(msg: String, val code: Int = 0) : Exception(msg) {
+    /** The server read it and said no (bad data, deleted project, no access). Retrying won't help;
+     *  park it so it doesn't block everything queued behind it. 401 = re-pair, 408/429/5xx = try later. */
+    val permanent get() = code in 400..499 && code !in setOf(401, 408, 425, 429)
+}
+
+/** Couldn't even talk to the server: no signal, Wi-Fi captive portal, server down. */
+fun Throwable.isOffline() = this is java.io.IOException || (this is ApiException && (code == 0 || code >= 500 || code == 408 || code == 429))
 
 object Api {
     private val client = OkHttpClient.Builder()
@@ -37,13 +45,9 @@ object Api {
     }
 
     suspend fun send(s: Settings, batchJson: JSONObject): SendResult = withContext(Dispatchers.IO) {
-        val req = Request.Builder().url("${s.serverUrl}/api/v1/scans")
-            .header("Authorization", "Bearer ${s.token}")
+        val req = authed(s, "/api/v1/scans", batchJson.optString("local_id"))
             .post(batchJson.toString().toRequestBody(JSON)).build()
-        client.newCall(req).execute().use { r ->
-            val body = r.body?.string() ?: ""
-            if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.")
-            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "HTTP ${r.code}: ${body.take(200)}")
+        call(req) { body ->
             val o = JSONObject(body)
             SendResult(
                 batchId = o.optLong("batch_id"),
@@ -82,9 +86,11 @@ object Api {
     private fun detailOf(body: String): String? =
         runCatching { JSONObject(body).optString("detail") }.getOrNull()?.takeIf { it.isNotBlank() }
 
-    private fun authed(s: Settings, path: String) =
+    /** ref = the offline queue's id for this action: a retry with the same ref gets the first answer, never a twin. */
+    private fun authed(s: Settings, path: String, ref: String? = null) =
         Request.Builder().url("${s.serverUrl}$path").header("Authorization", "Bearer ${s.token}")
             .header("X-App-Version", ca.cyberpunkx.mbs.BuildConfig.VERSION_NAME)
+            .apply { if (!ref.isNullOrBlank()) header("X-Client-Ref", ref) }
 
     /** Newest app version the server offers, or null if none uploaded. */
     suspend fun latestApp(s: Settings): String? = withContext(Dispatchers.IO) {
@@ -104,8 +110,8 @@ object Api {
     private fun <T> call(req: Request, parse: (String) -> T): T =
         client.newCall(req).execute().use { r ->
             val body = r.body?.string() ?: ""
-            if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.")
-            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "HTTP ${r.code}")
+            if (r.code == 401) throw ApiException("Token rejected (401). Re-pair in Settings.", 401)
+            if (!r.isSuccessful) throw ApiException(detailOf(body) ?: "HTTP ${r.code}", r.code)
             parse(body)
         }
 
@@ -122,14 +128,14 @@ object Api {
     }
 
     /** kind = clients | sites | projects | rooms. Returns the new id. */
-    suspend fun create(s: Settings, kind: String, name: String, parentId: Long?): Long = withContext(Dispatchers.IO) {
+    suspend fun create(s: Settings, kind: String, name: String, parentId: Long?, ref: String? = null): Long = withContext(Dispatchers.IO) {
         val o = JSONObject().put("name", name)
         if (parentId != null) o.put("parent_id", parentId)
-        call(authed(s, "/api/v1/$kind").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it).getLong("id") }
+        call(authed(s, "/api/v1/$kind", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it).getLong("id") }
     }
 
     /** Returns the server's file name, e.g. "Acme - HQ - Refresh - IDF 1 - Before - 003.jpg". */
-    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long, note: String = "", taskId: Long = 0): String =
+    suspend fun uploadPhoto(s: Settings, file: File, phase: String, projectId: Long, roomId: Long, batchId: Long, taken: Long, note: String = "", taskId: Long = 0, ref: String? = null): String =
         withContext(Dispatchers.IO) {
             val body = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("file", file.name, file.asRequestBody("image/jpeg".toMediaType()))
@@ -143,7 +149,7 @@ object Api {
                     if (note.isNotBlank()) addFormDataPart("note", note.trim())
                     if (taskId > 0) addFormDataPart("task_id", taskId.toString())
                 }.build()
-            call(authed(s, "/api/v1/photos").post(body).build()) { JSONObject(it).optString("filename") }
+            call(authed(s, "/api/v1/photos", ref).post(body).build()) { JSONObject(it).optString("filename") }
         }
 
     /** Count of photos per "roomId:phase" for the project screen. */
@@ -169,10 +175,10 @@ object Api {
         }
     }
 
-    suspend fun addTask(s: Settings, projectId: Long, roomId: Long, title: String): JSONObject = withContext(Dispatchers.IO) {
-        val o = JSONObject().put("project_id", projectId).put("title", title)
+    suspend fun addTask(s: Settings, projectId: Long, roomId: Long, title: String, ref: String? = null, done: Boolean = false): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("project_id", projectId).put("title", title).put("done", done)
         if (roomId > 0) o.put("room_id", roomId)
-        call(authed(s, "/api/v1/tasks").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+        call(authed(s, "/api/v1/tasks", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
     suspend fun templates(s: Settings): List<JSONObject> = withContext(Dispatchers.IO) {
@@ -183,10 +189,10 @@ object Api {
     }
 
     /** Returns {added, skipped, template}. Same template in the same room twice = no duplicates. */
-    suspend fun applyTemplate(s: Settings, projectId: Long, templateId: Long, roomId: Long): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun applyTemplate(s: Settings, projectId: Long, templateId: Long, roomId: Long, ref: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject().put("template_id", templateId)
         if (roomId > 0) o.put("room_id", roomId)
-        call(authed(s, "/api/v1/projects/$projectId/apply-template").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+        call(authed(s, "/api/v1/projects/$projectId/apply-template", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
     /** {running: entry|null}: this user's timer on any project. */
@@ -198,24 +204,27 @@ object Api {
         call(authed(s, "/api/v1/projects/$projectId/time").build()) { JSONObject(it).getJSONObject("totals") }
     }
 
-    suspend fun startTimer(s: Settings, projectId: Long, kind: String, odoStart: Double?): JSONObject = withContext(Dispatchers.IO) {
-        val o = JSONObject().put("kind", kind).put("day", java.time.LocalDate.now().toString())
+    /** at = when it really started (epoch ms, 0 = now): the phone may have been offline. */
+    suspend fun startTimer(s: Settings, projectId: Long, kind: String, odoStart: Double?, at: Long = 0, day: String = "", ref: String? = null): JSONObject = withContext(Dispatchers.IO) {
+        val o = JSONObject().put("kind", kind).put("day", day.ifBlank { java.time.LocalDate.now().toString() })
         if (odoStart != null) o.put("odo_start", odoStart)
-        call(authed(s, "/api/v1/projects/$projectId/timer").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+        if (at > 0) o.put("at", java.time.Instant.ofEpochMilli(at).toString())
+        call(authed(s, "/api/v1/projects/$projectId/timer", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
-    suspend fun stopTimer(s: Settings, entryId: Long, km: Double?, odoEnd: Double?): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun stopTimer(s: Settings, entryId: Long, km: Double?, odoEnd: Double?, at: Long = 0, ref: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject()
         if (km != null) o.put("km", km)
         if (odoEnd != null) o.put("odo_end", odoEnd)
-        call(authed(s, "/api/v1/time/$entryId/stop").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+        if (at > 0) o.put("at", java.time.Instant.ofEpochMilli(at).toString())
+        call(authed(s, "/api/v1/time/$entryId/stop", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
     suspend fun signOff(s: Settings, projectId: Long, name: String, title: String, comment: String,
-                        png: ByteArray, markDone: Boolean): JSONObject = withContext(Dispatchers.IO) {
+                        png: ByteArray, markDone: Boolean, ref: String? = null): JSONObject = withContext(Dispatchers.IO) {
         val o = JSONObject().put("name", name).put("title", title).put("comment", comment).put("mark_done", markDone)
             .put("image", "data:image/png;base64," + android.util.Base64.encodeToString(png, android.util.Base64.NO_WRAP))
-        call(authed(s, "/api/v1/projects/$projectId/signoffs").post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
+        call(authed(s, "/api/v1/projects/$projectId/signoffs", ref).post(o.toString().toRequestBody(JSON)).build()) { JSONObject(it) }
     }
 
     suspend fun setTaskDone(s: Settings, taskId: Long, done: Boolean): JSONObject = withContext(Dispatchers.IO) {
@@ -230,7 +239,7 @@ object Api {
         if (n.optLong("room_id") > 0) o.put("room_id", n.getLong("room_id"))
         val id = n.optLong("server_id")
         val req = if (id > 0) authed(s, "/api/v1/notes/$id").patch(o.toString().toRequestBody(JSON))
-        else authed(s, "/api/v1/notes").post(o.toString().toRequestBody(JSON))
+        else authed(s, "/api/v1/notes", n.optString("local_id")).post(o.toString().toRequestBody(JSON))
         call(req.build()) { }
     }
 }

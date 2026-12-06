@@ -7,6 +7,14 @@ import android.net.Uri
 import kotlin.math.max
 
 object ImageUtil {
+    /** A full-size camera original we took into our own cache (content://<pkg>.files/shots/...):
+     *  delete it once the downscaled copy is in the outbox. Gallery picks are never touched. */
+    fun deleteOwnShot(context: Context, uri: Uri) {
+        if (uri.authority != "${context.packageName}.files") return
+        val seg = uri.pathSegments
+        if (seg.size == 2 && seg[0] == "shots") java.io.File(java.io.File(context.cacheDir, "shots"), seg[1]).delete()
+    }
+
     /** Decode a content/file Uri, honoring EXIF rotation, downscaled so the longest side <= maxSide. */
     fun decode(context: Context, uri: Uri, maxSide: Int = 4032): Bitmap {
         val source = ImageDecoder.createSource(context.contentResolver, uri)

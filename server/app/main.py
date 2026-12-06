@@ -38,6 +38,7 @@ from .timelog import TimeLog
 from .signoff import SignOffs
 from .labels import LAYOUT_NAMES, build_labels
 from .inventory import SAMPLE_CLIENT, InvError, Inventory
+from .once import Once, valid_ref
 
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data"))
 STATIC = Path(__file__).parent / "static"
@@ -61,6 +62,7 @@ PHOTOS_DIR = Path(os.environ.get("PHOTOS_DIR", str(DATA_DIR / "photos")))
 sites = Sites(db, PHOTOS_DIR)
 timelog = TimeLog(db)
 signoffs = SignOffs(db)
+once = Once(db)
 auth = Auth(db)  # admin/admin on a fresh install, must be changed at first login
 THUMBS = DATA_DIR / "thumbs"
 MAX_UPLOAD = 25 * 1024 * 1024
@@ -103,6 +105,11 @@ def current(request: Request) -> Principal:
     if p.must_change:
         raise HTTPException(403, LOCKED)
     return p
+
+
+def client_ref(request: Request) -> str:
+    """X-Client-Ref from the phone's offline queue: same ref twice = same answer, no twin rows."""
+    return valid_ref(request.headers.get("x-client-ref"))
 
 
 def web_user(request: Request) -> Principal:
@@ -325,7 +332,9 @@ def ping(p: Principal = Depends(current)):
 
 
 @app.post("/api/v1/scans")
-def post_scans(batch: ScanBatch, p: Principal = Depends(current)):
+def post_scans(batch: ScanBatch, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     devices = [d for d in batch.devices if any([d.serial, d.mac, d.model, d.part_number, d.upc, d.other, d.notes])]
     if not devices:
         raise HTTPException(400, "No devices with any codes in this batch")
@@ -345,7 +354,7 @@ def post_scans(batch: ScanBatch, p: Principal = Depends(current)):
                         (batch.project_id, batch.room_id, p.user_id, result["batch_id"]))
         db.conn.execute("UPDATE items SET project_id = ?, room_id = ? WHERE batch_id = ?",
                         (batch.project_id, batch.room_id, result["batch_id"]))
-    return result
+    return once.put(p.user_id, ref, "scan", result)
 
 
 def _visible_items(p: Principal, rows: list[dict]) -> list[dict]:
@@ -646,7 +655,10 @@ async def upload_photo(
     taken_at: str = Form(""),
     task_id: int | None = Form(None),    # photo proof: attaches to the task and ticks it off
     p: Principal = Depends(current),
+    ref: str = Depends(client_ref),
 ):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     task = sites.task(task_id) if task_id else None
     if task_id and (not task or task["project_id"] != project_id):
         raise HTTPException(400, "That task isn't in this project")
@@ -676,7 +688,7 @@ async def upload_photo(
         raise HTTPException(400, str(e)) from e
     if task:
         ph["task"] = sites.update_task(task["id"], {"done": True, "photo_id": ph["id"]}, source or p.username)
-    return ph
+    return once.put(p.user_id, ref, "photo", ph)
 
 
 @app.get("/api/v1/projects/{project_id}/photos")
@@ -824,10 +836,13 @@ def site_overview(site_id: int, p: Principal = Depends(current)):
 
 
 @app.post("/api/v1/notes")
-def add_note(n: NoteIn, p: Principal = Depends(current)):
+def add_note(n: NoteIn, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, n.project_id)
     try:
-        return sites.save_note(None, n.project_id, n.room_id, n.text, n.source or p.username)
+        return once.put(p.user_id, ref, "note",
+                        sites.save_note(None, n.project_id, n.room_id, n.text, n.source or p.username))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -882,10 +897,12 @@ def list_tasks(project_id: int, p: Principal = Depends(current)):
 
 
 @app.post("/api/v1/tasks")
-def add_task(t: TaskIn, p: Principal = Depends(current)):
+def add_task(t: TaskIn, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, t.project_id)
     try:
-        return sites.add_task(t.project_id, t.model_dump(exclude={"project_id"}), p.username)
+        return once.put(p.user_id, ref, "task", sites.add_task(t.project_id, t.model_dump(exclude={"project_id"}), p.username))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -911,12 +928,14 @@ class TimerStart(BaseModel):
     kind: str = "work"
     day: str = ""                       # user's local date
     odo_start: float | None = None
+    at: str = ""                        # when it really started (phone was offline); ISO 8601, '' = now
 
 
 class TimerStop(BaseModel):
     km: float | None = None
     odo_end: float | None = None
     note: str | None = Field(None, max_length=1000)
+    at: str = ""                        # when it really stopped (phone was offline); ISO 8601, '' = now
 
 
 class TimeIn(BaseModel):
@@ -968,30 +987,38 @@ def my_timer(p: Principal = Depends(current)):
 
 
 @app.post("/api/v1/projects/{project_id}/timer")
-def start_timer(project_id: int, body: TimerStart, p: Principal = Depends(current)):
+def start_timer(project_id: int, body: TimerStart, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, project_id)
     try:
-        return timelog.start(project_id, body.kind, p.user_id, p.username, body.day, body.odo_start,
-                             "phone" if p.device_id else "web")
+        return once.put(p.user_id, ref, "timer", timelog.start(
+            project_id, body.kind, p.user_id, p.username, body.day, body.odo_start,
+            "phone" if p.device_id else "web", at=body.at))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
 
 @app.post("/api/v1/time/{eid}/stop")
-def stop_timer(eid: int, body: TimerStop, p: Principal = Depends(current)):
+def stop_timer(eid: int, body: TimerStop, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     _entry(p, eid)
     try:
-        return timelog.stop(eid, body.km, body.odo_end, body.note)
+        return once.put(p.user_id, ref, "timer-stop", timelog.stop(eid, body.km, body.odo_end, body.note, at=body.at))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
 
 @app.post("/api/v1/time")
-def add_time(t: TimeIn, p: Principal = Depends(current)):
+def add_time(t: TimeIn, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, t.project_id)
     try:
-        return timelog.add(t.project_id, t.kind, t.day, t.minutes, t.km, t.note, p.user_id, p.username,
-                           "phone" if p.device_id else "web")
+        return once.put(p.user_id, ref, "time", timelog.add(
+            t.project_id, t.kind, t.day, t.minutes, t.km, t.note, p.user_id, p.username,
+            "phone" if p.device_id else "web"))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
@@ -1046,7 +1073,9 @@ def list_signoffs(project_id: int, p: Principal = Depends(current)):
 
 
 @app.post("/api/v1/projects/{project_id}/signoffs")
-def add_signoff(project_id: int, body: SignIn, p: Principal = Depends(current)):
+def add_signoff(project_id: int, body: SignIn, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, project_id)
     try:
         s = signoffs.add(project_id, body.name, body.title, body.comment, body.image, p.username,
@@ -1055,7 +1084,7 @@ def add_signoff(project_id: int, body: SignIn, p: Principal = Depends(current)):
         raise HTTPException(400, str(e)) from e
     if body.mark_done:
         sites.rename("project", project_id, sites.project_ctx(project_id)["project"], None, "done")
-    return s
+    return once.put(p.user_id, ref, "signoff", s)
 
 
 @app.get("/api/v1/signoffs/{sid}.png")
@@ -1096,10 +1125,13 @@ def list_templates(_: Principal = Depends(current)):
 
 
 @app.post("/api/v1/projects/{project_id}/apply-template")
-def apply_template(project_id: int, body: ApplyTemplate, p: Principal = Depends(current)):
+def apply_template(project_id: int, body: ApplyTemplate, p: Principal = Depends(current), ref: str = Depends(client_ref)):
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     need_project(p, project_id)
     try:
-        return sites.apply_template(body.template_id, project_id, body.room_id, p.username)
+        return once.put(p.user_id, ref, "template",
+                        sites.apply_template(body.template_id, project_id, body.room_id, p.username))
     except KeyError as e:
         raise HTTPException(404, "No such template") from e
     except ValueError as e:
@@ -1361,9 +1393,11 @@ def inv_push(r: PushReq, p: Principal = Depends(admin_user)):
 
 # ================================================================ generic CRUD (must stay last: catch-all paths)
 @app.post("/api/v1/{kind}")
-def create_thing(kind: str, body: NewThing, p: Principal = Depends(current)):
+def create_thing(kind: str, body: NewThing, p: Principal = Depends(current), ref: str = Depends(client_ref)):
     if kind not in KINDS or kind in ("photos", "scans", "notes"):
         raise HTTPException(404, "Unknown type")
+    if (prev := once.get(p.user_id, ref)) is not None:
+        return prev
     k = KINDS[kind]
     if k != "client" and not body.parent_id:
         raise HTTPException(400, "parent_id is required")
@@ -1380,7 +1414,7 @@ def create_thing(kind: str, body: NewThing, p: Principal = Depends(current)):
             if body.parent_id not in visible_sites:
                 raise HTTPException(403, "You don't have access to that site")
     try:
-        return sites.create(k, body.name, body.parent_id, body.extra)
+        return once.put(p.user_id, ref, "create", sites.create(k, body.name, body.parent_id, body.extra))
     except ValueError as e:
         raise HTTPException(400, str(e)) from e
 
