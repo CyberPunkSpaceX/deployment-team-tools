@@ -218,6 +218,33 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
    Push twice and it just says "already there".
 5. The fake **Sample Co (demo)** client can never be pushed.
 
+---
+
+## 10. Working with no signal (phone)
+
+Basements, risers, server rooms with walls made of lead and regret: the phone app doesn't care.
+
+**Works offline:** scanning, before/after photos (with notes and markup), proof photos, notes, ticking and adding
+tasks, checklist templates, the on-site and travel timers (the real start/stop time is kept), client sign-off,
+and even creating a new client, site, project or room. Things you create offline are usable straight away.
+
+**What you see offline** is the copy from the last time the phone was online: the client list, the tasks,
+notes and timer of the project you were working on, and the checklist templates. Anything saved on the phone
+shows **⏳ saved on phone** until it uploads. The top bar says **📴 Offline**.
+
+**Syncing is automatic.** As soon as the phone has a network again, it uploads everything in order, even if the
+app is closed (Android runs it in the background, and retries every so often while the server can't be reached).
+A retry never makes a duplicate, because the server remembers what it already received.
+
+**Nothing lingers.** Each photo, scan and signature is deleted from the phone the moment the server confirms it;
+camera originals are deleted as soon as the smaller upload copy is made. The only things kept are a text-only copy
+of lists for offline use, plus the last 30 lines of "Recently uploaded". **📤 Outbox → 🧹 Clear phone data** deletes
+those too (whatever hasn't uploaded yet is kept, so nothing is lost).
+
+**Refused items:** if the server says no for good (project deleted, no access), the item stays in the Outbox with
+**⚠ Refused** and the reason, and stops blocking everything else. Fix the cause, then **⚠ Retry refused item(s)**,
+or **Delete** it.
+
 ## Cheat sheet
 
 | I want to… | Go to |
@@ -238,5 +265,7 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 | Add a teammate | 🛠 Admin portal → Users → ＋ New user |
 | Pair a phone | 📱 Pair my phone |
 | Kill a lost phone | 🛠 Admin portal → Paired phones → Revoke |
+| Work with no signal | Just keep working; 📤 Outbox shows what's waiting, it uploads by itself |
+| Wipe the phone's copies | 📤 Outbox → 🧹 Clear phone data |
 | Pair a phone without the camera | 📱 Pair my phone → type the code in the app (⚙ Settings → Pair with a code) |
 | Copy everything to SharePoint | 🛠 Admin portal → ☁ SharePoint |

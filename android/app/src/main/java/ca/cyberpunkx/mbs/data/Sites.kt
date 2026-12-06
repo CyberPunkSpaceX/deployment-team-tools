@@ -58,6 +58,34 @@ object TreeCache {
     fun save(ctx: Context, json: String) =
         ctx.getSharedPreferences("mbs", Context.MODE_PRIVATE).edit().putString("tree", json).apply()
 
-    fun load(ctx: Context): List<Client> =
-        parse(ctx.getSharedPreferences("mbs", Context.MODE_PRIVATE).getString("tree", null) ?: "{\"clients\":[]}")
+    fun raw(ctx: Context): String =
+        ctx.getSharedPreferences("mbs", Context.MODE_PRIVATE).getString("tree", null) ?: "{\"clients\":[]}"
+
+    fun load(ctx: Context): List<Client> = parse(raw(ctx))
+
+    fun clear(ctx: Context) = ctx.getSharedPreferences("mbs", Context.MODE_PRIVATE).edit().remove("tree").apply()
+
+    /** Add something created offline (temp id) to a tree JSON. kind = clients|sites|projects|rooms. */
+    fun addLocal(json: String, kind: String, id: Long, name: String, parentId: Long): String = runCatching {
+        val root = JSONObject(json)
+        val clients = root.getJSONArray("clients")
+        fun all(a: JSONArray) = (0 until a.length()).map { a.getJSONObject(it) }
+        val sites = all(clients).flatMap { all(it.getJSONArray("sites")) }
+        if (all(clients).any { it.getLong("id") == id } || sites.any { it.getLong("id") == id }) return json
+        when (kind) {
+            "clients" -> clients.put(JSONObject().put("id", id).put("name", name).put("sites", JSONArray()).put("pending", true))
+            "sites" -> all(clients).firstOrNull { it.getLong("id") == parentId }?.getJSONArray("sites")?.put(
+                JSONObject().put("id", id).put("name", name).put("projects", JSONArray()).put("rooms", JSONArray()))
+            "projects", "rooms" -> sites.firstOrNull { it.getLong("id") == parentId }?.getJSONArray(kind)?.let { arr ->
+                if (all(arr).none { it.getLong("id") == id })
+                    arr.put(JSONObject().put("id", id).put("name", name).put("status", "active").put("photo_count", 0))
+            }
+        }
+        root.toString()
+    }.getOrDefault(json)
+
+    /** Server tree + whatever was created offline and hasn't reached the server yet. */
+    fun withPending(json: String, actions: List<JSONObject>, ids: IdMap): String =
+        actions.filter { it.optString("type") == "create" && ids.resolve(it.optLong("temp_id")) == null }
+            .fold(json) { acc, a -> addLocal(acc, a.optString("kind"), a.optLong("temp_id"), a.optString("name"), ids.current(a.optLong("parent_id"))) }
 }

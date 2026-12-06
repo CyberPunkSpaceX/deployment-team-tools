@@ -123,6 +123,7 @@ fun App(vm: AppViewModel) {
                     if (vm.screen == Screen.CAMERA && vm.devices.isNotEmpty()) {
                         TextButton(onClick = { vm.screen = Screen.REVIEW }) { Text("Review ${vm.devices.size}") }
                     }
+                    if (vm.offline) TextButton(onClick = { vm.screen = Screen.OUTBOX }) { Text("📴 Offline") }
                     TextButton(onClick = { vm.screen = Screen.SETTINGS }) { Text("⚙") }
                 },
             )

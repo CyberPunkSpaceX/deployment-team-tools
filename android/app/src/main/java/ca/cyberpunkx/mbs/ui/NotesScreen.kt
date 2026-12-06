@@ -65,7 +65,7 @@ fun NotesScreen(vm: AppViewModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilledTonalButton(onClick = { startDictation() }) { Text("🎙 Dictate") }
             Button(onClick = { vm.saveNote(text, editingId); text = ""; editingId = 0 },
-                enabled = text.isNotBlank() && vm.selection.projectId > 0) { Text(if (editingId > 0) "Save changes" else "Save note") }
+                enabled = text.isNotBlank() && vm.selection.projectId != 0L) { Text(if (editingId > 0) "Save changes" else "Save note") }
             if (editingId > 0 || text.isNotBlank()) TextButton(onClick = { text = ""; editingId = 0 }) { Text("Clear") }
         }
         Text("Tap 🎙 and talk; each tap adds to the note. Saved notes show up on the web app and in the client report.",

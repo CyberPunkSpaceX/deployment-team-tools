@@ -107,7 +107,7 @@ fun SignOffScreen(vm: AppViewModel) {
             modifier = Modifier.fillMaxWidth(),
         ) { Text("✍ Save signature") }
         TextButton(onClick = { vm.screen = Screen.TASKS }) { Text("Cancel") }
-        Text("Needs signal to save. The signature shows at the end of the client report with the name and date.",
+        Text("Works without signal: it uploads by itself later. The signature shows at the end of the client report with the name and date.",
             style = MaterialTheme.typography.bodySmall)
     }
 }

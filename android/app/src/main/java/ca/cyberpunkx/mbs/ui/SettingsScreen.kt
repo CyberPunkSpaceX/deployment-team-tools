@@ -1,5 +1,7 @@
 package ca.cyberpunkx.mbs.ui
 
+import ca.cyberpunkx.mbs.data.ActionQueue
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -84,19 +86,27 @@ fun SettingsScreen(vm: AppViewModel) {
 @Composable
 fun OutboxScreen(vm: AppViewModel) {
     var tick by remember { mutableStateOf(0) }
+    var confirmWipe by remember { mutableStateOf(false) }
+    val acts = remember(vm.outboxCount, tick) { vm.actionItems() }
     val batches = remember(vm.outboxCount, tick) { vm.outboxItems() }
     val pics = remember(vm.outboxCount, tick) { vm.photoOutboxItems() }
     val notes = remember(vm.outboxCount, tick) { vm.noteOutboxItems() }
     val fmt = java.text.DateFormat.getDateTimeInstance()
+    val waiting = acts.size + batches.size + pics.size + notes.size
+    val refused = (acts + batches + pics + notes).count { it.has("error") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Outbox (${batches.size + pics.size + notes.size})", style = MaterialTheme.typography.titleLarge)
-        Text("Stuff that hasn't reached the server yet. It survives app restarts. Unlike some of us.",
-            style = MaterialTheme.typography.bodySmall)
-        val waiting = batches.size + pics.size + notes.size
+        Text("Outbox ($waiting)", style = MaterialTheme.typography.titleLarge)
+        Text(
+            (if (vm.offline) "📴 Offline. " else "") +
+                "Everything you do works without signal and waits here. It uploads by itself the moment the phone is " +
+                "online again (even with the app closed), and each photo, scan and signature is deleted from the phone " +
+                "as soon as the server has it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         if (waiting == 0) {
             Card(Modifier.fillMaxWidth()) {
                 Text(
-                    if (vm.settings.configured) "✓ All caught up: nothing is waiting. Photos, notes and scans upload by themselves the moment you save them; anything that couldn't (no signal, server down) shows up here."
+                    if (vm.settings.configured) "✓ All caught up. Nothing is waiting, and no photos or scans are left on this phone."
                     else "Not paired yet: anything you save will wait here until you pair in ⚙ Settings.",
                     Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium,
                 )
@@ -104,26 +114,46 @@ fun OutboxScreen(vm: AppViewModel) {
         }
         Button(onClick = { vm.sync(announce = true); tick++ }, enabled = !vm.busy && (waiting > 0 || vm.settings.configured),
             modifier = Modifier.fillMaxWidth()) { Text(if (waiting > 0) "Upload all now ($waiting)" else "Check again") }
+        if (refused > 0) OutlinedButton(onClick = { vm.retryParked(); tick++ }, modifier = Modifier.fillMaxWidth()) {
+            Text("⚠ Retry $refused refused item(s)")
+        }
+        fun sub(o: org.json.JSONObject, at: Long) = fmt.format(java.util.Date(at)) +
+            if (o.has("error")) "\n⚠ Refused: ${o.optString("error")}" else ""
+        acts.forEach { a ->
+            OutboxRow(ActionQueue.describe(a), sub(a, a.optLong("created"))) { vm.deleteAction(a.optString("local_id")); tick++ }
+        }
         batches.forEach { b ->
             OutboxRow("📦 ${b.optJSONArray("devices")?.length() ?: 0} scanned device(s) · ${b.optString("location").ifBlank { "no location" }}",
-                fmt.format(java.util.Date(b.optLong("created")))) { vm.deleteOutbox(b.optString("local_id")); tick++ }
+                sub(b, b.optLong("created"))) { vm.deleteOutbox(b.optString("local_id")); tick++ }
         }
         pics.forEach { p ->
-            val waiting = p.optString("phase") == "label" && p.optLong("batch_id") == 0L
-            OutboxRow("📷 ${p.optString("phase")} photo" + if (waiting) " (waits for its scan batch)" else "",
-                fmt.format(java.util.Date(p.optLong("taken")))) { vm.deletePhotoOutbox(p.optString("id")); tick++ }
+            val label = p.optString("phase") == "label" && p.optLong("batch_id") == 0L
+            OutboxRow("📷 ${p.optString("phase")} photo" + if (label) " (waits for its scan batch)" else "",
+                sub(p, p.optLong("taken"))) { vm.deletePhotoOutbox(p.optString("id")); tick++ }
         }
         notes.forEach { n ->
-            OutboxRow("📝 " + n.optString("text").take(60), fmt.format(java.util.Date(n.optLong("created")))) {
+            OutboxRow("📝 " + n.optString("text").take(60), sub(n, n.optLong("created"))) {
                 vm.deleteNoteOutbox(n.optString("local_id")); tick++
             }
         }
         if (vm.recentUploads.isNotEmpty()) {
             HorizontalDivider()
-            Text("Recently uploaded ✓", style = MaterialTheme.typography.titleMedium)
+            Text("Recently uploaded ✓ (deleted from the phone)", style = MaterialTheme.typography.titleMedium)
             vm.recentUploads.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
+        HorizontalDivider()
+        Text("For working offline the phone keeps a text-only copy of your client list, tasks, notes and timer " +
+            "(no photos). Clear it whenever you like; it comes back next time you're online.", style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { confirmWipe = true }, modifier = Modifier.fillMaxWidth()) { Text("🧹 Clear phone data") }
     }
+    if (confirmWipe) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { confirmWipe = false },
+        title = { Text("Clear phone data?") },
+        text = { Text("Deletes the offline copies, the upload history and any leftover camera files. " +
+            (if (waiting > 0) "The $waiting item(s) that haven't uploaded yet are kept, so nothing is lost." else "Nothing is waiting to upload, so nothing is lost.")) },
+        confirmButton = { androidx.compose.material3.TextButton(onClick = { confirmWipe = false; vm.wipePhoneCopies(); tick++ }) { Text("Clear") } },
+        dismissButton = { androidx.compose.material3.TextButton(onClick = { confirmWipe = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

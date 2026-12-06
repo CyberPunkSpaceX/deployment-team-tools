@@ -46,6 +46,14 @@ class PhotoOutbox(ctx: Context) {
         write(all().filterNot { it.optString("id") == id })
     }
 
+    /** Server refused it for good (deleted project, no access): stop retrying, keep it for the user to see. */
+    @Synchronized
+    fun markError(id: String, error: String) =
+        write(all().map { if (it.optString("id") == id) it.put("error", error) else it })
+
+    @Synchronized
+    fun clearErrors() = write(all().map { it.apply { remove("error") } })
+
     private fun write(list: List<JSONObject>) {
         val tmp = File(dir, "index.json.tmp")
         tmp.writeText(JSONArray(list).toString())
