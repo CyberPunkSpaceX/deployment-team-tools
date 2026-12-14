@@ -66,11 +66,18 @@ the lot.
 
 ### Project view: tasks and project notes (the first tab)
 
+![Tasks tab](img/21-tasks-tab.png)
+
 1. Opening a project lands on **✅ Tasks & notes**. The tab shows how many tasks are still open.
 2. Type a task in the top box, optionally pick a room, who's doing it and a due date, then **＋ Add**.
    **📋 Start from a checklist template** adds a whole standard list at once (AP install, Switch swap,
    Site survey come built in). Pick a room to add them for just that room. Admins edit templates in
    **🛠 Admin portal → 📋 Checklist templates** (one task per line).
+
+   ![Checklist templates in the admin portal](img/22-tpl-admin.png)
+
+   ![A template applied to a project](img/23-tpl-applied.png)
+
 3. Tick the box to mark it done (untick to reopen). Late tasks turn red, like your manager's face.
 4. **edit** lets you add details, change the room/person/date, or link a **proof photo**.
 5. The **📝 Project notes** panel on the right shows the latest project-wide notes and has a quick-note box.
@@ -79,7 +86,11 @@ the lot.
    **📷 Done + photo** to snap proof: the photo uploads (or waits in the Outbox) and ticks the task off.
 7. The **📄 Client report** starts with a **Work checklist**: what's done (with proof photos) and what's still to do.
 
+![Work checklist in the client report](img/24-report-checklist.png)
+
 ### Project view: time and travel
+
+![Time and travel tab](img/25-time-tab.png)
 
 1. **⏱ Time & travel** tab: **▶ Start on-site timer** or **🚗 Start travel timer** (type the odometer if you like).
 2. **⏹ Stop** when done. For travel, type the km driven or the odometer at arrival and it works out the km.
@@ -95,9 +106,14 @@ the lot.
    **✅ Tasks → ✍ Client sign-off**.
 2. Hand over the screen. The client signs with a finger, stylus or mouse, and you type their name
    (and title/comment if you like). Leave **Mark the project done** ticked to close the job in one go.
+
+   ![Client sign-off dialog](img/26-sign-dialog.png)
+
 3. The signature appears at the end of the **📄 Client report** ("reviewed and accepted by … on …"),
    and the project header shows **✍ Signed off by …**. Signing again later keeps the old one as history;
    the report shows the newest. Only admins can remove a signature.
+
+![Signature at the end of the client report](img/27-sign-report-end.png)
 
 ### Project view: rooms and photos
 
@@ -115,6 +131,9 @@ the lot.
    **Save markup** replaces the photo everywhere (report, zip, SharePoint) but the original is kept:
    open it again and click **Restore original** to undo. On the phone, turn on
    **✏ Draw arrows/circles on each shot before upload** on the Photos tab.
+
+   ![Photo markup dialog](img/28-markup-dialog.png)
+
 6. **＋ Room** adds a room to the site (every project at that site reuses it).
 7. Top right: **📄 Client report** (printable before/after report), **⬇ Photos zip**, **⬇ Scans Excel**,
    **✓ Mark done**.
@@ -125,6 +144,12 @@ the lot.
 
 Every box you scanned with the phone, with a thumbnail of the label. Click any cell to fix it (Enter saves).
 **DUP** means that serial or MAC already exists in another row. Tick rows and **🗑 Delete selected** to remove them.
+
+**🏷 Labels:** tick rows (or none for everything shown), click **🏷 Labels**, pick your label stock
+(Avery 5160, L7160, 62x29mm or 2x1in rolls), then **Open PDF** and print at 100%. Each label has the model,
+serial, MAC, room and a QR code, so the next tech can't pretend they couldn't read it.
+
+![Printed labels](img/29-labels-sheet.png)
 
 ### Project view: notes
 
@@ -209,6 +234,9 @@ First-time setup needs a Microsoft 365 admin for about 5 minutes. The steps are 
 
 1. **🛠 Admin portal → 🔗 NetBox & ITFlow**: fill in the NetBox URL + API token and/or the ITFlow URL + API key,
    pick a default device role / asset type, **Save**, then **Test connections**.
+
+   ![NetBox and ITFlow settings](img/30-netbox-itflow-admin.png)
+
 2. Open a project → **🔗 Push to NetBox / ITFlow**. Pick NetBox or ITFlow; the site/client is pre-selected when
    the names match.
 3. **Preview** first: it lists what would be created, what's already there (matched by serial) and what gets
